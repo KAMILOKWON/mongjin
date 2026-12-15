@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { Client } from 'pg';
 import type { GameState, Move, Player } from '../src/core/types';
 import { DEFAULT_CONFIG } from '../src/core/config';
 import { initialState, legalMoves, opponent } from '../src/core/rules';
@@ -157,6 +158,31 @@ const REMATCH_OFFER_TTL_MS = 2 * 60_000;
 const recentBotIdsByPlayer = new Map<string, string[]>();
 const RECENT_BOT_LIMIT = 5;
 const RECENT_BOT_QUERY_TIMEOUT_MS = 500;
+// Neon 등 외부 Postgres가 잠깐 응답하지 않거나 한도로 멈췄을 때, 원인을 로그에 남기고 재시도한다.
+async function waitForDatabase(url: string | undefined, maxAttempts = 8): Promise<void> {
+  if (!url) return;
+  for (let attempt = 1; ; attempt++) {
+    const client = new Client({ connectionString: url, connectionTimeoutMillis: 10_000 });
+    try {
+      await client.connect();
+      await client.query('SELECT 1');
+      await client.end();
+      if (attempt > 1) console.log(`[db] ${attempt}회차에 데이터베이스 연결 성공`);
+      return;
+    } catch (error) {
+      await client.end().catch(() => undefined);
+      const message = error instanceof Error ? error.message : String(error);
+      if (attempt >= maxAttempts) {
+        console.error(`[db] 데이터베이스에 ${attempt}회 연결하지 못해 서버를 종료합니다: ${message}`);
+        throw error;
+      }
+      const delay = Math.min(60_000, 2_000 * 2 ** (attempt - 1));
+      console.error(`[db] 데이터베이스 연결 실패 (${attempt}/${maxAttempts}, ${delay / 1000}초 후 재시도): ${message}`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+}
+await waitForDatabase(process.env.DATABASE_URL);
 const profileRepository = await createProfileRepository(PROFILE_DATA_FILE);
 const gameRecordStore = await createGameRecordStore(join(dirname(PROFILE_DATA_FILE), 'game-records'));
 const handleFeedback = createLazyFeedbackHandler({ createStore: createFeedbackStore });
