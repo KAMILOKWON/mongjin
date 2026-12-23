@@ -522,16 +522,12 @@ function findProfileByGameUserHash(hash: string): StoredProfile | undefined {
   return undefined;
 }
 
-async function authenticate(ws: WebSocket, playerId?: string, token?: string, rawGameUserHash?: unknown) {
-  const prior = sessions.get(ws);
-  if (!prior) return;
-  if (prior.playerId && (playerId !== prior.playerId || token !== prior.credentialToken)) {
-    send(ws, { type: 'ERROR', message: '계정을 바꾸려면 다시 연결해 주세요' });
-    return;
-  }
-  // 앱인토스 게임 로그인 hash는 같은 토스 유저에게 항상 같은 값이라, 기기 저장소가 지워져도 프로필을 되찾는 기준이 된다.
-  const gameUserHash = typeof rawGameUserHash === 'string' && GAME_USER_HASH_PATTERN.test(rawGameUserHash)
-    ? rawGameUserHash : undefined;
+async function resolveSessionProfile(
+  ws: WebSocket,
+  playerId: string | undefined,
+  token: string | undefined,
+  gameUserHash: string | undefined,
+): Promise<StoredProfile | null> {
   const hashProfile = gameUserHash ? findProfileByGameUserHash(gameUserHash) : undefined;
   let profile = playerId && !isRankedBotId(playerId) ? profiles.get(playerId) : undefined;
   if (hashProfile && !hashProfile.unlinkedAt) {
@@ -540,7 +536,7 @@ async function authenticate(ws: WebSocket, playerId?: string, token?: string, ra
   } else if (profile && token && profile.token === token && profile.unlinkedAt) {
     // 토스 연결이 해제된 프로필. 재로그인 전까지 세션을 만들지 않는다.
     send(ws, { type: 'UNLINKED', message: '토스 연결이 해제되어 다시 로그인해야 해요' });
-    return;
+    return null;
   } else if (profile && token && profile.token === token && gameUserHash && !hashProfile) {
     if (!profile.gameUserHash) {
       // 기존 기기 프로필을 처음 받은 hash에 묶는다. 이후 저장소가 지워져도 이 프로필로 돌아온다.
@@ -571,6 +567,35 @@ async function authenticate(ws: WebSocket, playerId?: string, token?: string, ra
     rememberProfile(saved);
     profile = profiles.get(saved.playerId)!;
   }
+  return profile;
+}
+
+const gameUserHashClaims = new Map<string, Promise<unknown>>();
+
+/** 같은 hash로 동시에 들어온 첫 HELLO가 각자 새 프로필을 만들지 않도록 hash별로 차례대로 처리한다. */
+function withGameUserHashClaim<T>(hash: string, run: () => Promise<T>): Promise<T> {
+  const previous = gameUserHashClaims.get(hash) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(run);
+  const settled = current.catch(() => undefined);
+  gameUserHashClaims.set(hash, settled);
+  void settled.then(() => { if (gameUserHashClaims.get(hash) === settled) gameUserHashClaims.delete(hash); });
+  return current;
+}
+
+async function authenticate(ws: WebSocket, playerId?: string, token?: string, rawGameUserHash?: unknown) {
+  const prior = sessions.get(ws);
+  if (!prior) return;
+  if (prior.playerId && (playerId !== prior.playerId || token !== prior.credentialToken)) {
+    send(ws, { type: 'ERROR', message: '계정을 바꾸려면 다시 연결해 주세요' });
+    return;
+  }
+  // 앱인토스 게임 로그인 hash는 같은 토스 유저에게 항상 같은 값이라, 기기 저장소가 지워져도 프로필을 되찾는 기준이 된다.
+  const gameUserHash = typeof rawGameUserHash === 'string' && GAME_USER_HASH_PATTERN.test(rawGameUserHash)
+    ? rawGameUserHash : undefined;
+  const profile = gameUserHash
+    ? await withGameUserHashClaim(gameUserHash, () => resolveSessionProfile(ws, playerId, token, gameUserHash))
+    : await resolveSessionProfile(ws, playerId, token, undefined);
+  if (!profile) return;
   const session = sessions.get(ws);
   if (!session || ws.readyState !== ws.OPEN) return;
   session.playerId = profile.playerId;
