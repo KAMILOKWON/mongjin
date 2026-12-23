@@ -1,5 +1,6 @@
 import type { GameState, Move, Player } from '../../../../packages/game-core/src';
 import { resolveWsUrl } from './wsUrl';
+import { getGameUserHash } from '../platform/gameUserKey';
 
 export type OnlineSide = Player;
 
@@ -59,7 +60,7 @@ export type ServerMessage =
   | { type: 'ERROR'; message: string };
 
 export type ClientMessage =
-  | { type: 'HELLO'; playerId?: string; token?: string }
+  | { type: 'HELLO'; playerId?: string; token?: string; gameUserHash?: string }
   | { type: 'GET_PROFILE' }
   | { type: 'UPDATE_PROFILE'; name: string }
   | { type: 'MIGRATE_LEGACY_PROFILE'; legacyProfile: LegacyProfileClaim }
@@ -187,7 +188,8 @@ export class OnlineClient {
           settled = true;
           window.clearTimeout(timer);
           const identity = loadIdentity();
-          this.send({ type: 'HELLO', ...identity });
+          const gameUserHash = getGameUserHash();
+          this.send({ type: 'HELLO', ...identity, ...(gameUserHash ? { gameUserHash } : {}) });
           this.callbacks.onStatus('서버에 연결됨');
           resolve();
         };

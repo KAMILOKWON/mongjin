@@ -14,6 +14,8 @@ export interface StoredProfile {
   createdAt: string;
   updatedAt: string;
   tossUserKey?: number;
+  /** 앱인토스 게임 로그인(getUserKeyForGame)이 준 사용자 식별 hash. 기기 저장소가 지워져도 같은 유저를 찾는 기준이다. */
+  gameUserHash?: string;
   tossAccessToken?: string;
   tossRefreshToken?: string;
   tossTokenExpiresAt?: string;
@@ -298,7 +300,8 @@ export class FileProfileRepository implements ProfileRepository {
     const current = this.profiles.get(profile.playerId);
     this.profiles.set(profile.playerId, cloneProfile({ ...profile,
       ...(profile.showOnline === undefined && current?.showOnline !== undefined ? { showOnline: current.showOnline } : {}),
-      ...(current?.hasPlayedMove ? { hasPlayedMove: true } : {}) }));
+      ...(current?.hasPlayedMove ? { hasPlayedMove: true } : {}),
+      ...(profile.gameUserHash === undefined && current?.gameUserHash ? { gameUserHash: current.gameUserHash } : {}) }));
     this.persistProfiles();
   }
 
@@ -311,7 +314,8 @@ export class FileProfileRepository implements ProfileRepository {
     }
     const saved = current ? { ...profile, wins: current.wins, losses: current.losses, rating: current.rating,
       showOnline: current.showOnline,
-      botLearning: current.botLearning, legacyMigratedAt: current.legacyMigratedAt } : profile;
+      botLearning: current.botLearning, legacyMigratedAt: current.legacyMigratedAt,
+      gameUserHash: current.gameUserHash ?? profile.gameUserHash } : profile;
     await this.saveProfile(saved);
     return cloneProfile(this.profiles.get(profile.playerId)!);
   }
@@ -477,6 +481,7 @@ interface ProfileRow {
   created_at: Date | string;
   updated_at: Date | string;
   toss_user_key: string | number | null;
+  game_user_hash: string | null;
   toss_access_token: string | null;
   toss_refresh_token: string | null;
   toss_token_expires_at: Date | string | null;
@@ -509,6 +514,7 @@ function rowToProfile(row: ProfileRow): StoredProfile {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     ...(row.toss_user_key === null ? {} : { tossUserKey: Number(row.toss_user_key) }),
+    ...(row.game_user_hash ? { gameUserHash: row.game_user_hash } : {}),
     ...(row.toss_access_token === null ? {} : { tossAccessToken: row.toss_access_token }),
     ...(row.toss_refresh_token === null ? {} : { tossRefreshToken: row.toss_refresh_token }),
     ...(optionalIso(row.toss_token_expires_at) ? { tossTokenExpiresAt: optionalIso(row.toss_token_expires_at) } : {}),
@@ -520,7 +526,7 @@ function rowToProfile(row: ProfileRow): StoredProfile {
 const PROFILE_COLUMNS = `
   player_id, token, name, wins, losses, rating, created_at, updated_at,
   toss_user_key, toss_access_token, toss_refresh_token, toss_token_expires_at, unlinked_at,
-  legacy_migrated_at, bot_learning, has_played_move, show_online
+  legacy_migrated_at, bot_learning, has_played_move, show_online, game_user_hash
 `;
 
 export class PostgresProfileRepository implements ProfileRepository {
@@ -559,6 +565,9 @@ export class PostgresProfileRepository implements ProfileRepository {
       ALTER TABLE mongjin_profiles ADD COLUMN IF NOT EXISTS bot_learning JSONB;
       ALTER TABLE mongjin_profiles ADD COLUMN IF NOT EXISTS has_played_move BOOLEAN NOT NULL DEFAULT FALSE;
       ALTER TABLE mongjin_profiles ADD COLUMN IF NOT EXISTS show_online BOOLEAN NOT NULL DEFAULT TRUE;
+      ALTER TABLE mongjin_profiles ADD COLUMN IF NOT EXISTS game_user_hash TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS mongjin_profiles_game_user_hash_key
+        ON mongjin_profiles (game_user_hash) WHERE game_user_hash IS NOT NULL;
 
       CREATE INDEX IF NOT EXISTS mongjin_profiles_rating_idx
         ON mongjin_profiles (rating DESC, created_at ASC);
@@ -1004,10 +1013,11 @@ export class PostgresProfileRepository implements ProfileRepository {
            has_played_move = mongjin_profiles.has_played_move OR EXCLUDED.has_played_move,
            show_online = ${!metadataOnly && profile.showOnline !== undefined ? 'EXCLUDED.show_online' : 'mongjin_profiles.show_online'},
            ${metadataOnly ? '' : 'bot_learning = EXCLUDED.bot_learning,'}
-           legacy_migrated_at = COALESCE(mongjin_profiles.legacy_migrated_at, EXCLUDED.legacy_migrated_at)`;
+           legacy_migrated_at = COALESCE(mongjin_profiles.legacy_migrated_at, EXCLUDED.legacy_migrated_at),
+           game_user_hash = COALESCE(mongjin_profiles.game_user_hash, EXCLUDED.game_user_hash)`;
     return executor.query<ProfileRow>(
       `INSERT INTO mongjin_profiles (${PROFILE_COLUMNS})
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
        ${conflict} RETURNING ${PROFILE_COLUMNS}`,
       [
         profile.playerId,
@@ -1027,6 +1037,7 @@ export class PostgresProfileRepository implements ProfileRepository {
         profile.botLearning ? JSON.stringify(profile.botLearning) : null,
         Boolean(profile.hasPlayedMove),
         profile.showOnline !== false,
+        profile.gameUserHash ?? null,
       ],
     );
   }

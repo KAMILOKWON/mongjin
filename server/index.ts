@@ -513,22 +513,50 @@ invitations = new InvitationManager<WebSocket>({
   ttlMs: INVITATION_TTL_MS,
 });
 
-async function authenticate(ws: WebSocket, playerId?: string, token?: string) {
+const GAME_USER_HASH_PATTERN = /^[A-Za-z0-9+/=_.-]{8,512}$/;
+
+function findProfileByGameUserHash(hash: string): StoredProfile | undefined {
+  for (const profile of profiles.values()) {
+    if (profile.gameUserHash === hash) return profile;
+  }
+  return undefined;
+}
+
+async function authenticate(ws: WebSocket, playerId?: string, token?: string, rawGameUserHash?: unknown) {
   const prior = sessions.get(ws);
   if (!prior) return;
   if (prior.playerId && (playerId !== prior.playerId || token !== prior.credentialToken)) {
     send(ws, { type: 'ERROR', message: '계정을 바꾸려면 다시 연결해 주세요' });
     return;
   }
+  // 앱인토스 게임 로그인 hash는 같은 토스 유저에게 항상 같은 값이라, 기기 저장소가 지워져도 프로필을 되찾는 기준이 된다.
+  const gameUserHash = typeof rawGameUserHash === 'string' && GAME_USER_HASH_PATTERN.test(rawGameUserHash)
+    ? rawGameUserHash : undefined;
+  const hashProfile = gameUserHash ? findProfileByGameUserHash(gameUserHash) : undefined;
   let profile = playerId && !isRankedBotId(playerId) ? profiles.get(playerId) : undefined;
-  if (profile && token && profile.token === token && profile.unlinkedAt) {
+  if (hashProfile && !hashProfile.unlinkedAt) {
+    // 기기에 남은 토큰보다 토스 유저 식별값을 우선한다. 저장소가 비었거나 다른 토스 유저의 토큰이 남아 있어도 본인 프로필로 돌아간다.
+    profile = hashProfile;
+  } else if (profile && token && profile.token === token && profile.unlinkedAt) {
     // 토스 연결이 해제된 프로필. 재로그인 전까지 세션을 만들지 않는다.
     send(ws, { type: 'UNLINKED', message: '토스 연결이 해제되어 다시 로그인해야 해요' });
     return;
+  } else if (profile && token && profile.token === token && gameUserHash && !hashProfile) {
+    if (!profile.gameUserHash) {
+      // 기존 기기 프로필을 처음 받은 hash에 묶는다. 이후 저장소가 지워져도 이 프로필로 돌아온다.
+      const saved = await profileRepository.saveProfileMetadata({ ...profile, gameUserHash, updatedAt: new Date().toISOString() });
+      rememberProfile(saved);
+      profile = profiles.get(saved.playerId)!;
+    } else if (profile.gameUserHash !== gameUserHash) {
+      // 이 기기 토큰은 다른 토스 유저의 프로필이다. 새 프로필을 만든다.
+      profile = undefined;
+    }
+  } else if (!profile || !token || profile.token !== token) {
+    profile = undefined;
   }
-  if (!profile || !token || profile.token !== token) {
+  if (!profile) {
     const now = new Date().toISOString();
-    profile = {
+    const created: StoredProfile = {
       playerId: makeId(),
       token: makeId(24),
       name: defaultName(sessions.get(ws)?.lang),
@@ -537,9 +565,11 @@ async function authenticate(ws: WebSocket, playerId?: string, token?: string) {
       rating: 1200,
       createdAt: now,
       updatedAt: now,
+      ...(gameUserHash && !hashProfile ? { gameUserHash } : {}),
     };
-    const saved = await profileRepository.saveProfileMetadata(profile);
+    const saved = await profileRepository.saveProfileMetadata(created);
     rememberProfile(saved);
+    profile = profiles.get(saved.playerId)!;
   }
   const session = sessions.get(ws);
   if (!session || ws.readyState !== ws.OPEN) return;
@@ -1680,6 +1710,7 @@ wss.on('connection', (ws, request) => {
       legacyProfile?: unknown;
       features?: unknown;
       lang?: unknown;
+      gameUserHash?: unknown;
       state?: unknown;
       showOnline?: unknown;
       invitationId?: unknown;
@@ -1706,7 +1737,7 @@ wss.on('connection', (ws, request) => {
       }
       if (session && typeof msg.lang === 'string' && msg.lang in DEFAULT_NAME_PREFIX) session.lang = msg.lang;
       if (!session) return;
-      const authPromise = authenticate(ws, msg.playerId, msg.token);
+      const authPromise = authenticate(ws, msg.playerId, msg.token, msg.gameUserHash);
       session.authPromise = authPromise;
       try { await authPromise; }
       finally { if (session.authPromise === authPromise) delete session.authPromise; }
