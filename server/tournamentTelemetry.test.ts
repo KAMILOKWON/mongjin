@@ -41,6 +41,20 @@ describe('authenticated session telemetry', () => {
     expect(stats).toMatchObject({ sessions: null, uniqueActiveUsers: null, concurrentPeakUsers: null, normalMatches: null, sampleStatus: 'insufficient' });
     await expect(telemetry.stats(7 as 14)).rejects.toThrow('INVALID_DAYS');
   });
+  it('writes nothing on heartbeats while nobody is connected, except one zero sample after the last disconnect', async () => {
+    const commit = vi.spyOn(community.store, 'commit');
+    telemetry.sample(); telemetry.sample(); await telemetry.stats(14);
+    expect(commit).not.toHaveBeenCalled();
+    const socket = {};
+    telemetry.connect(socket, 'p1', 'web');
+    vi.setSystemTime(new Date('2026-09-30T15:01:00Z')); telemetry.disconnect(socket); await telemetry.stats(14);
+    const written = commit.mock.calls.length;
+    expect(written).toBeGreaterThan(0);
+    vi.setSystemTime(new Date('2026-09-30T15:05:00Z')); telemetry.sample(); telemetry.sample(); await telemetry.stats(14);
+    expect(commit.mock.calls.length).toBe(written);
+    const samples = await community.store.list<{ users: number }>('telemetryConcurrency');
+    expect(samples.map(sample => sample.users).sort()).toEqual([0, 1]);
+  });
   it('does not turn empty heartbeat samples into evidence of user activity', async () => {
     await community.store.commit([{ namespace: 'telemetryConcurrency', key: 'empty', value: { id: 'empty', occurredAt: Date.now(), users: 0, connections: 0 } }]);
     expect(await telemetry.activityWindow(14, [])).toEqual({ days: 14, observedDates: 0, slots: [] });

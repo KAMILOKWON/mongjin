@@ -38,6 +38,7 @@ export class TournamentTelemetry {
   private writeFailed = false;
   private closed = false;
   private clientTail: Promise<unknown> = Promise.resolve();
+  private lastSampleHadUsers = false;
   constructor(private readonly community: CommunityService) {}
   connect(socket: object, playerId: string, platform: string): void {
     if (this.closed || !playerId || playerId.length > 128) return;
@@ -60,6 +61,13 @@ export class TournamentTelemetry {
   }
   sample(): void {
     if (this.closed) return;
+    // 접속자가 없으면 빈 동시접속 기록을 매분 쓰지 않는다. 쓰기가 계속 들어오면 DB(Neon 무료 컴퓨트)가 쉬지 못해 월 한도를 일찍 다 쓴다.
+    // 마지막 접속자가 나간 직후 0명 기록은 한 번 남기고, 저장에 실패해 남아 있는 기록이 있으면 재시도만 한다.
+    if (this.sockets.size === 0 && !this.lastSampleHadUsers) {
+      if (this.pending.size) this.flush();
+      return;
+    }
+    this.lastSampleHadUsers = this.sockets.size > 0;
     const now = Date.now();
     for (const session of this.sockets.values()) {
       session.lastSeenAt = now;
