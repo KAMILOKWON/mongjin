@@ -38,6 +38,8 @@ function replay(moves: Move[]) {
 }
 export class CommunityService {
   private tail: Promise<unknown> = Promise.resolve();
+  /** Called after new push jobs are stored, so delivery can poll again. */
+  onPushQueued:(()=>void)|null=null;
   constructor(readonly store: CommunityStore, private readonly now:()=>number=Date.now) {}
   private serial<T>(fn:()=>Promise<T>):Promise<T> {
     const run=this.tail.then(fn); this.tail=run.catch(()=>undefined); return run;
@@ -121,6 +123,7 @@ export class CommunityService {
         }
       }
       await this.store.commit(changes);
+      if(changes.some(change=>change.namespace==='pushJobs')) this.onPushQueued?.();
     });
   }
   private eventCopy(event:CommunityEvent):{title:string;body:string}|null {

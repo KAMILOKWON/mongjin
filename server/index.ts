@@ -241,6 +241,7 @@ const notificationDelivery = new NotificationDelivery(community, id => {
   const profile = profiles.get(id);
   return profile?.unlinkedAt ? undefined : profile?.tossUserKey;
 });
+community.onPushQueued = () => notificationDelivery.wake();
 const tournamentClients = new WeakMap<WebSocket, TournamentClient>();
 const loopbackSockets = new WeakSet<WebSocket>();
 const handleMandako = createMandakoHandler({

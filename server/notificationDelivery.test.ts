@@ -268,3 +268,24 @@ describe('NotificationDelivery', () => {
     expect(JSON.stringify(saved)).not.toContain('socket-error-secret');
   });
 });
+
+describe('idle polling', () => {
+  it('stops reading the store while nothing can be due, and polls again when a job is queued', async () => {
+    const d = delivery(vi.fn());
+    svc.onPushQueued = () => d.wake();
+    const list = vi.spyOn(store, 'list');
+    await d.flush();
+    const afterFirst = list.mock.calls.length;
+    expect(afterFirst).toBeGreaterThan(0);
+    await d.flush();
+    await d.flush();
+    expect(list.mock.calls.length).toBe(afterFirst);
+    vi.setSystemTime(Date.now() + 6 * 3600000);
+    await d.flush();
+    expect(list.mock.calls.length).toBeGreaterThan(afterFirst);
+    const beforeWake = list.mock.calls.length;
+    d.wake();
+    await d.flush();
+    expect(list.mock.calls.length).toBeGreaterThan(beforeWake);
+  });
+});

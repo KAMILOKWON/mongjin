@@ -4,17 +4,27 @@ import type { CommunityService, PushDevice, PushJob, StoredNotice } from './comm
 
 interface DeliveryReceipt { id:string;jobId:string;token:string;ticketId:string;createdAt:number;checkedAt:number|null;status:'accepted'|'delivered'|'failed'|'unknown';error?:string }
 interface ProviderReply {status:'ok'|'error';id?:string;details?:{error?:string}}
+const IDLE_RECHECK_MS=6*3600000;
+const RECEIPT_RETRY_MS=15*60000;
 export class NotificationDelivery {
   private working=false;
+  // Each poll reads Postgres, which resets Neon's scale-to-zero timer. Skip polls until work can be due.
+  private nextCheckAt=0;
+  wake(){this.nextCheckAt=0;}
   constructor(private readonly service:CommunityService,private readonly getTossUserKey:(playerId:string)=>number|string|undefined,private readonly env:Record<string,string|undefined>=process.env,private readonly fetcher:typeof fetch=fetch,private readonly tossRequester:typeof request=request) {}
   async flush() {
-    if(this.working || this.env.MONGJIN_PUSH_ENABLED!=='1') return;
+    if(this.working || this.env.MONGJIN_PUSH_ENABLED!=='1' || Date.now()<this.nextCheckAt) return;
     this.working=true;
+    let next=Date.now()+IDLE_RECHECK_MS;
     try {
       const jobs=await this.service.store.list<PushJob>('pushJobs');
-      for(const job of jobs.filter(j=>j.state==='pending' && j.nextAttemptAt<=Date.now()).slice(0,30)) await this.deliver(job);
-      await this.checkReceipts();
-    } finally {this.working=false;}
+      const due=jobs.filter(j=>j.state==='pending' && j.nextAttemptAt<=Date.now());
+      for(const job of due.slice(0,30)) await this.deliver(job);
+      if(due.length) next=0;
+      for(const job of jobs) if(job.state==='pending' && job.nextAttemptAt>Date.now()) next=Math.min(next,job.nextAttemptAt);
+      next=Math.min(next,await this.checkReceipts());
+    } catch(error) {next=0;throw error;}
+    finally {this.nextCheckAt=next;this.working=false;}
   }
   private async deliver(job:PushJob) {
     const notice=await this.service.store.get<StoredNotice>('notices',job.noticeId);
@@ -61,12 +71,16 @@ export class NotificationDelivery {
     const receipt:DeliveryReceipt={id:receiptKey,jobId:job.id,token,ticketId:body.data.id,createdAt:Date.now(),checkedAt:null,status:'accepted'};
     await this.service.store.commit([{namespace:'pushReceipts',key:receiptKey,value:receipt}]);
   }
-  private async checkReceipts() {
-    const receipts=(await this.service.store.list<DeliveryReceipt>('pushReceipts')).filter(r=>r.status==='accepted' && Date.now()-r.createdAt>=15*60000).slice(0,100);
-    if(!receipts.length) return;
+  /** Returns when the next receipt check can find work. */
+  private async checkReceipts():Promise<number> {
+    const accepted=(await this.service.store.list<DeliveryReceipt>('pushReceipts')).filter(r=>r.status==='accepted');
+    const receipts=accepted.filter(r=>Date.now()-r.createdAt>=15*60000).slice(0,100);
+    const waiting=accepted.filter(r=>Date.now()-r.createdAt<15*60000);
+    const nextReceiptAt=receipts.length?Date.now()+RECEIPT_RETRY_MS:waiting.length?Math.min(...waiting.map(r=>r.createdAt+15*60000)):Infinity;
+    if(!receipts.length) return nextReceiptAt;
     try {
       const response=await this.fetcher('https://exp.host/--/api/v2/push/getReceipts',{method:'POST',headers:{'Content-Type':'application/json',...(this.env.EXPO_ACCESS_TOKEN?{Authorization:`Bearer ${this.env.EXPO_ACCESS_TOKEN}`}:{})},body:JSON.stringify({ids:receipts.map(r=>r.ticketId)}),signal:AbortSignal.timeout(10000)});
-      if(!response.ok) return;
+      if(!response.ok) return nextReceiptAt;
       const body=await response.json() as {data:Record<string,ProviderReply>};
       for(const receipt of receipts) {
         const result=body.data?.[receipt.ticketId];
@@ -75,6 +89,7 @@ export class NotificationDelivery {
         await this.service.store.commit([{namespace:'pushReceipts',key:receipt.id,value:{...receipt,checkedAt:Date.now(),status:!result?'unknown':result.status==='ok'?'delivered':'failed',error:error??(!result?'RECEIPT_EXPIRED':undefined)}},...(error==='DeviceNotRegistered'?[{namespace:'devices',key:receipt.token,value:null}]:[])]);
       }
     } catch { /* Keep accepted tickets for the next durable polling pass. */ }
+    return nextReceiptAt;
   }
   private async sendToss(job:PushJob,notice:StoredNotice,userKey:string) {
     const code=this.env[`MONGJIN_TOSS_TEMPLATE_${job.kind.toUpperCase()}`];
