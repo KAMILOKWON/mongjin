@@ -112,7 +112,9 @@ describe('analyzeJevRollouts', () => {
     const snapshot = structuredClone(root);
     const roots = legalMoves(root, DEFAULT_CONFIG).slice(0, 2);
     const choose = vi.fn(firstLegal);
-    const deadlineMs = Date.now() + 2_000;
+    // 완료를 전제하는 케이스의 deadline은 단언 대상이 아니라 벽시계
+    // 상한이다. 병렬 실행 경합으로 스케줄링 대기에 소진되지 않게 넉넉히 둔다.
+    const deadlineMs = Date.now() + 30_000;
     const analysis = analyzeJevRollouts(root, DEFAULT_CONFIG, roots, {
       deadlineMs,
       maxPlies: 4,
@@ -291,7 +293,7 @@ describe('analyzeJevRollouts', () => {
   it('runs at least one real canonical chooseMove continuation within the small budget', () => {
     const root = initialState(smallConfig);
     const analysis = analyzeJevRollouts(root, smallConfig, [legalMoves(root, smallConfig)[0]!], {
-      deadlineMs: Date.now() + 2_000,
+      deadlineMs: Date.now() + 30_000,
       maxPlies: 2,
       maxNodesPerDecision: 128,
     });
@@ -312,7 +314,7 @@ describe('analyzeJevRollouts', () => {
     const candidate = legalMoves(root, DEFAULT_CONFIG)
       .find((move) => jevMoveId(move) === jevMoveId(firstLoss.moves[6]!))!;
     const analysis = analyzeJevRollouts(root, DEFAULT_CONFIG, [candidate], {
-      deadlineMs: Date.now() + 2_000,
+      deadlineMs: Date.now() + 30_000,
       maxPlies: 2,
       maxNodesPerDecision: 128,
       choose: firstLegal,
@@ -337,7 +339,7 @@ describe('analyzeJevRollouts', () => {
   it('records an actual pressure node cutoff as unknown without a null decision', () => {
     const { state, config, root } = pressureCutoffFixture();
     const analysis = analyzeJevRollouts(state, config, [root], {
-      deadlineMs: Date.now() + 2_000,
+      deadlineMs: Date.now() + 30_000,
       maxPlies: 2,
       maxNodesPerDecision: 128,
       choose: firstLegal,

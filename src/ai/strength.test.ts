@@ -121,7 +121,9 @@ describe('AI 강함 회귀 테스트', () => {
       }
       expect(wins).toBeGreaterThanOrEqual(2);
     },
-    30_000,
+    // 수당 maxMs 4.8초 × 3판이라 단독 실행에서도 20초를 넘는다.
+    // 아래 무작위 봇 테스트와 같은 90초로 맞춘다.
+    90_000,
   );
 
   it(

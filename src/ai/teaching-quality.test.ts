@@ -233,6 +233,9 @@ describe('공유 AI의 규칙 교육 품질', () => {
         crossingRushReplies,
       );
     },
+    // chooseMove 자체 예산(maxMs 5초)이 기본 테스트 타임아웃(5초)과 같아
+    // 느린 CI에서는 탐색이 예산을 다 쓰면 단언 전에 타임아웃이 난다.
+    30_000,
   );
 
   it.each(PRESET_SIDE_CASES)(

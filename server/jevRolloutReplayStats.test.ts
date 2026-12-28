@@ -35,7 +35,8 @@ function recordedState(plies: number): GameState {
 
 function analysisAt(root: GameState, candidate: Move) {
   return analyzeJevRollouts(root, DEFAULT_CONFIG, [candidate], {
-    deadlineMs: Date.now() + 2_000,
+    // 완료 전제 케이스: 병렬 경합의 스케줄링 대기에 소진되지 않는 상한.
+    deadlineMs: Date.now() + 30_000,
     maxPlies: 2,
     maxNodesPerDecision: 128,
     choose: firstLegal,
