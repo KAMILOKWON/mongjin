@@ -298,8 +298,9 @@ it('실제 서버에서 1등찍고접기와 합법 대국 후 결과를 저장�
       wins: Number(!humanWon),
       losses: Number(humanWon),
     });
-    expect(targetAfterGameRow.rating).not.toBe(1600);
-    expect(targetAfterGameRow.rating + played.result.profile!.rating).toBe(3200);
+    // 봇 Elo는 고정이고, 사람 쪽 Elo만 결과에 따라 움직인다.
+    expect(targetAfterGameRow.rating).toBe(1600);
+    expect(played.result.profile!.rating).not.toBe(humanBefore.rating);
     console.info(
       `[human-style integration] ${played.natural ? played.result.reason : 'resign-fallback'} ` +
       `${played.state.history.length} plies (human ${played.humanMoves}, bot ${played.botMoves})`,

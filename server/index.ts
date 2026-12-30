@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Client } from 'pg';
@@ -25,7 +25,7 @@ import {
   officialBotMoveDelayMs,
   type OfficialBot,
 } from './officialBot';
-import { ensureRankedBots, selectRankedBot, isRankedBotId } from './rankedBots';
+import { ensureRankedBots, selectRankedBot, isRankedBotId, NEWCOMER_GAME_LIMIT } from './rankedBots';
 import { RankedBotPresence } from './rankedBotPresence';
 import { inferMatchPlatform } from './matchAnalytics';
 import { hasPlayerTakenTurn } from './matchLifecycle';
@@ -523,14 +523,59 @@ function findProfileByGameUserHash(hash: string): StoredProfile | undefined {
   return undefined;
 }
 
+interface PreviousIdentityClaim { playerId: string; token: string }
+
+/** 앱이 이전 Origin 저장소에서 찾은 옛 신분. 형식만 확인하고, 소유 확인은 토큰 비교로 한다. */
+function parsePreviousIdentity(raw: unknown): PreviousIdentityClaim | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const { playerId, token } = raw as Record<string, unknown>;
+  if (typeof playerId !== 'string' || typeof token !== 'string') return undefined;
+  if (playerId.length < 1 || playerId.length > 128 || token.length < 1 || token.length > 256) return undefined;
+  return { playerId, token };
+}
+
+function tokensMatch(expected: string, given: string): boolean {
+  const left = Buffer.from(expected);
+  const right = Buffer.from(given);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/**
+ * 저장소가 지워져 빈 새 프로필로 들어온 기기가, 이전 저장소에 남은 옛 신분을 함께 보낸 경우에만 옛 프로필을 돌려준다.
+ * 옛 프로필의 토큰과 정확히 일치해야 하므로 다른 사람의 프로필은 가져갈 수 없다.
+ * 지금 기기 프로필에 이미 대국 기록이 있거나 다른 토스 유저에게 묶인 옛 프로필이면 바꾸지 않는다.
+ */
+function provenPreviousProfile(
+  claim: PreviousIdentityClaim | undefined,
+  current: StoredProfile | undefined,
+  currentToken: string | undefined,
+  gameUserHash: string | undefined,
+): StoredProfile | undefined {
+  if (!claim || isRankedBotId(claim.playerId) || claim.playerId === current?.playerId) return undefined;
+  const previous = profiles.get(claim.playerId);
+  if (!previous || previous.unlinkedAt || !tokensMatch(previous.token, claim.token)) return undefined;
+  if (gameUserHash && previous.gameUserHash && previous.gameUserHash !== gameUserHash) return undefined;
+  const currentValid = Boolean(current && currentToken && current.token === currentToken && !current.unlinkedAt);
+  if (currentValid && current && (current.wins + current.losses > 0 || current.gameUserHash)) return undefined;
+  return previous;
+}
+
 async function resolveSessionProfile(
   ws: WebSocket,
   playerId: string | undefined,
   token: string | undefined,
   gameUserHash: string | undefined,
+  previousIdentity?: PreviousIdentityClaim,
 ): Promise<StoredProfile | null> {
   const hashProfile = gameUserHash ? findProfileByGameUserHash(gameUserHash) : undefined;
   let profile = playerId && !isRankedBotId(playerId) ? profiles.get(playerId) : undefined;
+  // 토스 식별값에 이미 묶인 프로필이 있으면 그쪽이 우선이다. 없을 때만 옛 신분으로 되찾는다.
+  const recovered = hashProfile ? undefined : provenPreviousProfile(previousIdentity, profile, token, gameUserHash);
+  if (recovered) {
+    console.info('[profiles] 이전 저장소의 옛 신분으로 기존 프로필을 되찾았습니다');
+    profile = recovered;
+    token = recovered.token;
+  }
   if (hashProfile && !hashProfile.unlinkedAt) {
     // 기기에 남은 토큰보다 토스 유저 식별값을 우선한다. 저장소가 비었거나 다른 토스 유저의 토큰이 남아 있어도 본인 프로필로 돌아간다.
     profile = hashProfile;
@@ -583,7 +628,13 @@ function withGameUserHashClaim<T>(hash: string, run: () => Promise<T>): Promise<
   return current;
 }
 
-async function authenticate(ws: WebSocket, playerId?: string, token?: string, rawGameUserHash?: unknown) {
+async function authenticate(
+  ws: WebSocket,
+  playerId?: string,
+  token?: string,
+  rawGameUserHash?: unknown,
+  rawPreviousIdentity?: unknown,
+) {
   const prior = sessions.get(ws);
   if (!prior) return;
   if (prior.playerId && (playerId !== prior.playerId || token !== prior.credentialToken)) {
@@ -593,9 +644,10 @@ async function authenticate(ws: WebSocket, playerId?: string, token?: string, ra
   // 앱인토스 게임 로그인 hash는 같은 토스 유저에게 항상 같은 값이라, 기기 저장소가 지워져도 프로필을 되찾는 기준이 된다.
   const gameUserHash = typeof rawGameUserHash === 'string' && GAME_USER_HASH_PATTERN.test(rawGameUserHash)
     ? rawGameUserHash : undefined;
+  const previousIdentity = parsePreviousIdentity(rawPreviousIdentity);
   const profile = gameUserHash
-    ? await withGameUserHashClaim(gameUserHash, () => resolveSessionProfile(ws, playerId, token, gameUserHash))
-    : await resolveSessionProfile(ws, playerId, token, undefined);
+    ? await withGameUserHashClaim(gameUserHash, () => resolveSessionProfile(ws, playerId, token, gameUserHash, previousIdentity))
+    : await resolveSessionProfile(ws, playerId, token, undefined, previousIdentity);
   if (!profile) return;
   const session = sessions.get(ws);
   if (!session || ws.readyState !== ws.OPEN) return;
@@ -1172,8 +1224,16 @@ async function startBotMatch(ws: WebSocket) {
       send(ws, { type: 'ERROR', message: '지금은 대국 가능한 상대가 없습니다. 잠시 후 다시 시도해 주세요' });
       return;
     }
-    const botProfile = selectRankedBot(available, profile.rating, { recentBotIds });
-    const bot = createRankedBot(botProfile);
+    const completed = profile.wins + profile.losses;
+    const botProfile = selectRankedBot(available, profile.rating, {
+      recentBotIds,
+      newcomer: completed < NEWCOMER_GAME_LIMIT,
+    });
+    const bot = createRankedBot(botProfile, Math.random, {
+      completed,
+      recentWins: profile.wins,
+      recentLosses: profile.losses,
+    });
     recentBotIdsByPlayer.set(initialPlayerId, [botProfile.playerId, ...recentBotIds].slice(0, RECENT_BOT_LIMIT));
     const playerSide = opponent(bot.side);
     const room: Room = {
@@ -1737,6 +1797,7 @@ wss.on('connection', (ws, request) => {
       features?: unknown;
       lang?: unknown;
       gameUserHash?: unknown;
+      previousIdentity?: unknown;
       state?: unknown;
       showOnline?: unknown;
       invitationId?: unknown;
@@ -1763,7 +1824,7 @@ wss.on('connection', (ws, request) => {
       }
       if (session && typeof msg.lang === 'string' && msg.lang in DEFAULT_NAME_PREFIX) session.lang = msg.lang;
       if (!session) return;
-      const authPromise = authenticate(ws, msg.playerId, msg.token, msg.gameUserHash);
+      const authPromise = authenticate(ws, msg.playerId, msg.token, msg.gameUserHash, msg.previousIdentity);
       session.authPromise = authPromise;
       try { await authPromise; }
       finally { if (session.authPromise === authPromise) delete session.authPromise; }

@@ -173,11 +173,10 @@ function rankedBotResult(current: StoredProfile, bot: StoredProfile | undefined,
   }
   const player = applyBotEloResult(current, match.botRating, match.playerWon, match.completedAt);
   if (!bot) return { player };
-  // Use the match-start opponent rating even if this bot finishes another game concurrently.
-  const delta = player.rating - current.rating;
+  // 봇 Elo는 대국 결과로 바꾸지 않는다. 신규 유저를 이길 때마다 오르면 화면 Elo와 실제 강도가 계속 벌어진다.
   return { player, bot: {
     ...bot, wins: bot.wins + Number(!match.playerWon), losses: bot.losses + Number(match.playerWon),
-    rating: Math.max(100, bot.rating - delta), updatedAt: match.completedAt,
+    updatedAt: match.completedAt,
     botLearning: learnBotOpening(bot.botLearning, match.learningGame),
   } };
 }

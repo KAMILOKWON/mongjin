@@ -217,7 +217,7 @@ async function resultChecks(repo: ProfileRepository, suffix = '') {
   expect(results.filter((r) => r.recorded)).toHaveLength(1);
   const after = await repo.loadProfiles(); const learned = after.find((p) => p.playerId === bot.playerId)!;
   expect(learned.wins).toBe(bot.wins + 1);
-  expect(learned.rating).toBeGreaterThan(bot.rating);
+  expect(learned.rating).toBe(bot.rating);
   expect(learned.botLearning!.games).toBe((bot.botLearning?.games ?? 0) + 1);
   expect(after.find((p) => p.playerId === human.playerId)!.losses).toBe(1);
   expect(await repo.getRecentBotOpponents(human.playerId, 1)).toEqual([bot.playerId]);
@@ -273,4 +273,38 @@ it('구버전이 snapshot보다 나중에 바꾼 전적은 조용히 폐기하�
   writeFileSync(path, JSON.stringify(profiles.map((p) => ({ ...p, wins: p.wins + 1 }))));
   const later = new Date(Date.now() + 10000); utimesSync(path, later, later);
   expect(() => new FileProfileRepository(path)).toThrow('명시적으로 병합');
+});
+
+it('신규 유저에게는 실제 탐색 강도가 유저 Elo 이하인 봇만 배정하고, 첫 판에는 온보딩 도움을 준다', () => {
+  const now = '2026-12-30T00:00:00.000Z';
+  // 대국으로 화면 Elo가 부풀어 모두 1,260 이상이 된 상태를 흉내 낸다.
+  const inflated: StoredProfile[] = RANKED_BOTS.map((bot, index) => ({
+    playerId: bot.id, name: bot.name, token: `t-${bot.id}`, rating: 1260 + index * 10,
+    wins: 0, losses: 0, createdAt: now, updatedAt: now,
+  }));
+  let seed = 1;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const picked = new Set<string>();
+  for (let i = 0; i < 400; i++) {
+    picked.add(selectRankedBot(inflated, 1200, { newcomer: true, random }).playerId);
+  }
+  for (const id of picked) {
+    const definition = RANKED_BOTS.find((bot) => bot.id === id)!;
+    expect(definition.searchRating ?? definition.rating).toBeLessThanOrEqual(1200);
+  }
+  expect(picked.has(STRONG_LOCAL_BOT.id)).toBe(false);
+  expect(picked.size).toBeGreaterThan(1);
+
+  // Elo가 아주 낮아도 상대는 반드시 나온다.
+  const lowest = selectRankedBot(inflated, 600, { newcomer: true, random });
+  expect(RANKED_BOTS.map((bot) => bot.id)).toContain(lowest.playerId);
+
+  const profile = inflated[0]!;
+  const first = createRankedBot(profile, () => 0.1, { completed: 0, recentWins: 0, recentLosses: 0 });
+  const plain = createRankedBot(profile, () => 0.1);
+  const later = createRankedBot(profile, () => 0.1, { completed: 5, recentWins: 1, recentLosses: 4 });
+  expect(first.difficultyBand).toBe('onboarding');
+  expect(first.search.maxNodes).toBeLessThan(plain.search.maxNodes);
+  expect(later.difficultyBand).toBe('balanced');
+  expect(later.search).toEqual(plain.search);
 });

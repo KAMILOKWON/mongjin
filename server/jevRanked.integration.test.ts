@@ -36,6 +36,10 @@ it('retains the former JEV identity and plays locally even with stale credential
         wins: profile.playerId === 'ranked-bot-jev' ? 4 : 0,
         losses: profile.playerId === 'ranked-bot-jev' ? 9 : 0 });
     }
+    // 신규 유저(10판 미만)에게는 강한 봇이 배정되지 않으므로, 대국 경험이 있는 유저로 접속한다.
+    const now = new Date().toISOString();
+    await repo.saveProfile({ playerId: 'jev-test-veteran', token: 'jev-test-veteran-token', name: 'veteran',
+      wins: 5, losses: 5, rating: 1200, createdAt: now, updatedAt: now });
     const preload = join(dir, 'no-gateway.mjs');
     const externalCalls = join(dir, 'external-calls.txt');
     await writeFile(preload, `
@@ -70,7 +74,7 @@ globalThis.fetch = async () => {
       return index >= 0 ? messages.splice(index, 1)[0] : undefined;
     });
     await until(() => socket!.readyState === WebSocket.OPEN);
-    socket.send(JSON.stringify({ type: 'HELLO' }));
+    socket.send(JSON.stringify({ type: 'HELLO', playerId: 'jev-test-veteran', token: 'jev-test-veteran-token' }));
     await next('IDENTITY');
     socket.send(JSON.stringify({ type: 'MATCHMAKE_BOT' }));
     const found = await next('MATCH_FOUND');

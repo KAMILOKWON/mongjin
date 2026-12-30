@@ -211,7 +211,7 @@ function searchProfile(rating: number, tuning: PersonalityTuning): OfficialBotSe
   };
 }
 
-function onboardingSearchAdjustment(
+export function onboardingSearchAdjustment(
   search: OfficialBotSearchProfile,
   progress: OfficialBotProgress,
 ): OfficialBotSearchProfile {
@@ -264,17 +264,25 @@ export function createOfficialBot(
   };
 }
 
-export function createRankedBot(profile: StoredProfile, random: () => number = Math.random): OfficialBot {
+export function createRankedBot(
+  profile: StoredProfile,
+  random: () => number = Math.random,
+  progress?: OfficialBotProgress,
+): OfficialBot {
   const definition = RANKED_BOTS.find((bot) => bot.id === profile.playerId);
   if (!definition) throw new Error('알 수 없는 고정 봇');
   const tuning = PERSONALITIES.find((p) => p.id === definition.personality)!;
   const searchRating = definition.searchRating ?? definition.rating;
   const side: Player = random() < 0.5 ? 'BLACK' : 'WHITE';
+  // 첫 3판이고 아직 이긴 적이 없으면 온보딩 봇과 같은 도움을 준다. 그 밖에는 기존 탐색 강도 그대로다.
+  const baseSearch = searchProfile(searchRating, tuning);
+  const search = progress ? onboardingSearchAdjustment(baseSearch, progress) : baseSearch;
+  const onboarding = search !== baseSearch;
   return {
     playerId: profile.playerId, name: profile.name, rating: profile.rating,
-    searchRating, difficultyBand: 'balanced', side,
+    searchRating, difficultyBand: onboarding ? 'onboarding' : 'balanced', side,
     personality: definition.personality, variantKey: `${profile.playerId}:${side}`,
-    search: searchProfile(searchRating, tuning), thinking: false, moveCount: 0, random,
+    search, thinking: false, moveCount: 0, random,
     openingLane: random() < 0.5 ? -1 : 1,
     learning: structuredClone(profile.botLearning),
   };
