@@ -10,6 +10,7 @@ import {
 } from '../../../../src/net/invitationProtocol';
 import { resolveWsUrl } from './wsUrl';
 import { getGameUserHash } from '../platform/gameUserKey';
+import { getPreviousIdentity, markPreviousIdentityChecked } from '../platform/previousIdentity';
 
 export type OnlineSide = Player;
 
@@ -98,7 +99,14 @@ export type ServerMessage =
 
 export type ClientMessage =
   | InvitationClientMessage
-  | { type: 'HELLO'; playerId?: string; token?: string; gameUserHash?: string; features: ClientFeature[] }
+  | {
+      type: 'HELLO';
+      playerId?: string;
+      token?: string;
+      gameUserHash?: string;
+      previousIdentity?: { playerId: string; token: string };
+      features: ClientFeature[];
+    }
   | { type: 'RESUME'; roomId?: string }
   | { type: 'REMATCH'; roomId: string }
   | { type: 'GET_PROFILE' }
@@ -217,6 +225,8 @@ export class OnlineClient {
   private queued = false;
   private matchmakingTimer: number | null = null;
   private authenticated = false;
+  /** 이번 연결의 HELLO에 이전 저장소 신분을 실었는지 */
+  private sentPreviousIdentity = false;
   /** 서버에서 진행 중인 대국. 연결이 끊기면 이 방으로 돌아간다. */
   private activeRoomId: string | null = null;
   /** 마지막으로 끝난 대국의 방. 친구 대전 재대결에 쓴다. */
@@ -285,7 +295,15 @@ export class OnlineClient {
           const identity = loadIdentity();
           const gameUserHash = getGameUserHash();
           this.authenticated = false;
-          this.send({ type: 'HELLO', ...identity, ...(gameUserHash ? { gameUserHash } : {}), features: CLIENT_FEATURES });
+          const previousIdentity = getPreviousIdentity();
+          this.sentPreviousIdentity = previousIdentity !== undefined;
+          this.send({
+            type: 'HELLO',
+            ...identity,
+            ...(gameUserHash ? { gameUserHash } : {}),
+            ...(previousIdentity ? { previousIdentity } : {}),
+            features: CLIENT_FEATURES,
+          });
           if (!this.resuming) this.callbacks.onStatus('서버에 연결됨');
           resolve();
         };
@@ -610,6 +628,10 @@ export class OnlineClient {
       case 'IDENTITY':
         this.authenticated = true;
         saveIdentity({ playerId: msg.playerId, token: msg.token });
+        if (this.sentPreviousIdentity) {
+          this.sentPreviousIdentity = false;
+          markPreviousIdentityChecked();
+        }
         // The server sends IDENTITY only after resolving or creating the durable identity.
         // Sending presence here avoids unauthenticated updates racing HELLO persistence.
         this.send({ type: 'UPDATE_PRESENCE', state: this.presence });
