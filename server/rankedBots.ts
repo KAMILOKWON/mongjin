@@ -44,6 +44,27 @@ export interface RankedBotSelectionOptions {
   /** 최신순. 같은 ID가 반복되면 차단하지 않고 감점만 누적한다. */
   recentBotIds?: readonly string[];
   random?: () => number;
+  /** 완료한 대국이 적은 유저. 실제 탐색 강도가 유저 Elo 이하인 봇만 고른다. */
+  newcomer?: boolean;
+}
+
+/** 이 판 수 미만을 둔 유저는 신규로 보고 약한 봇만 배정한다. */
+export const NEWCOMER_GAME_LIMIT = 10;
+
+function definitionOf(playerId: string): RankedBotDefinition | undefined {
+  return RANKED_BOTS.find((bot) => bot.id === playerId);
+}
+
+/** 화면 Elo는 대국으로 바뀌어 왔으므로, 신규 유저에게는 코드에 정한 실제 탐색 강도로 거른다. */
+function newcomerCandidates(profiles: readonly StoredProfile[], rating: number): StoredProfile[] {
+  const strength = (profile: StoredProfile) => {
+    const definition = definitionOf(profile.playerId)!;
+    return definition.searchRating ?? definition.rating;
+  };
+  const eligible = profiles.filter((profile) => strength(profile) <= rating);
+  if (eligible.length) return eligible;
+  // 유저 Elo가 아주 낮아 맞는 봇이 없으면 가장 약한 봇들 중에서 고른다.
+  return [...profiles].sort((left, right) => strength(left) - strength(right)).slice(0, MIN_CANDIDATES);
 }
 
 export async function ensureRankedBots(repository: ProfileRepository): Promise<StoredProfile[]> {
@@ -80,8 +101,8 @@ export function selectRankedBot(
 ): StoredProfile {
   const normalizedRating = Number.isFinite(rating) ? rating : 1200;
   const recentBotIds = (options.recentBotIds ?? []).slice(0, RECENT_PENALTIES.length);
-  const ranked = [...profiles]
-    .filter((profile) => isRankedBotId(profile.playerId))
+  const rankedBots = [...profiles].filter((profile) => isRankedBotId(profile.playerId));
+  const ranked = (options.newcomer ? newcomerCandidates(rankedBots, normalizedRating) : rankedBots)
     .sort((left, right) =>
       Math.abs(left.rating - normalizedRating) - Math.abs(right.rating - normalizedRating) ||
       left.playerId.localeCompare(right.playerId));
