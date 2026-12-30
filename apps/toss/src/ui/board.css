@@ -12,18 +12,37 @@
   background: rgba(251, 250, 247, 0.3);
   cursor: pointer;
   touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* The whole square receives taps, even when a stone or move hint changes. */
+.cell > * { pointer-events: none; }
+
+/* Cover half of the 2px grid gap on each side without overlapping other cells. */
+.cell::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
 }
 
 .cell.goal-black {
-  background: rgba(140, 175, 203, 0.33);
+  --goal-fill: var(--ait-goal-black-fill);
+  background: var(--goal-fill);
+  border-color: var(--ait-goal-black-border);
+  box-shadow: none;
 }
 
 .cell.goal-white {
-  background: rgba(255, 255, 255, 0.53);
+  --goal-fill: var(--ait-goal-white-fill);
+  background: var(--goal-fill);
+  border-color: var(--ait-goal-white-border);
+  box-shadow: none;
 }
 
 .cell.last-move {
-  background: rgba(169, 200, 220, 0.53);
+  background: var(--goal-fill, rgba(169, 200, 220, 0.53));
   outline: 2px solid #315f89;
   outline-offset: -2px;
 }

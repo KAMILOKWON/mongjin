@@ -1,0 +1,10 @@
+/* Approved compact record and six setting rows. */
+.ait-profile-page { display: grid; gap: 20px; padding: 16px; }
+.ait-profile .opus-record { display: grid; gap: 8px; box-sizing: border-box; width: 100%; padding: 16px; border: 0; border-radius: 16px; background: var(--ait-surface); text-align: start; color: var(--ait-ink); cursor: pointer; }
+.ait-profile .opus-record > span { color: var(--ait-ink-soft); font-size: .8125rem; }
+.ait-profile .opus-record > strong { font-size: 2rem; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; }
+.opus-settings { display: grid; min-width: 0; }
+.opus-settings .ait-row { font-size: 1rem; line-height: 1.5; }
+.opus-choice-list { display: grid; }
+.opus-choice-list .ait-row[aria-checked="true"] { color: var(--ait-blue-ink); }
+.ait-profile .ait-achievements { padding: 0; margin: 0; }

@@ -1,0 +1,48 @@
+// Copy specific to the paired profile screens; locale dictionaries stay unchanged.
+export const profileCopy = {
+  ko: {
+    notifications: '알림', on: '켜짐', off: '꺼짐',
+    title: '내 정보', enable: '대회 알림 켜기', disable: '대회 알림 끄기',
+    loading: '대회 알림을 불러오는 중', saving: '대회 알림을 저장하는 중',
+    loadFailed: '알림 설정을 불러오지 못했어요', saveFailed: '알림 설정을 저장하지 못했어요',
+    denied: '알림에 동의하지 않았어요', permissionDenied: '알림 권한이 꺼져 있어요. 기기 설정에서 허용해 주세요',
+    unavailable: '이 환경에서는 대회 알림을 설정할 수 없어요', retry: '다시 시도', settings: '기기 설정',
+    achievements: '업적', achievementsError: '업적을 불러오지 못했어요',
+  },
+  en: {
+    notifications: 'Notifications', on: 'On', off: 'Off',
+    title: 'My Profile', enable: 'Turn on tournament reminders', disable: 'Turn off tournament reminders',
+    loading: 'Loading tournament reminders', saving: 'Saving tournament reminders',
+    loadFailed: 'Could not load reminder settings', saveFailed: 'Could not save reminder settings',
+    denied: 'Reminder consent was declined', permissionDenied: 'Notifications are off. Allow them in device settings',
+    unavailable: 'Tournament reminders are unavailable here', retry: 'Try again', settings: 'Device settings',
+    achievements: 'Achievements', achievementsError: 'Could not load achievements',
+  },
+  ja: {
+    notifications: '通知', on: 'オン', off: 'オフ',
+    title: 'マイプロフィール', enable: '大会通知をオンにする', disable: '大会通知をオフにする',
+    loading: '大会通知を読み込み中', saving: '大会通知を保存中',
+    loadFailed: '通知設定を読み込めませんでした', saveFailed: '通知設定を保存できませんでした',
+    denied: '通知への同意がありません', permissionDenied: '通知がオフです。端末の設定で許可してください',
+    unavailable: 'この環境では大会通知を設定できません', retry: '再試行', settings: '端末の設定',
+    achievements: '実績', achievementsError: '実績を読み込めませんでした',
+  },
+  zh: {
+    notifications: '通知', on: '开启', off: '关闭',
+    title: '个人资料', enable: '开启比赛提醒', disable: '关闭比赛提醒',
+    loading: '正在加载比赛提醒', saving: '正在保存比赛提醒',
+    loadFailed: '无法加载提醒设置', saveFailed: '无法保存提醒设置',
+    denied: '未同意接收提醒', permissionDenied: '通知已关闭。请在设备设置中允许通知',
+    unavailable: '当前环境不支持比赛提醒', retry: '重试', settings: '设备设置',
+    achievements: '成就', achievementsError: '无法加载成就',
+  },
+  'zh-Hant': {
+    notifications: '通知', on: '開啟', off: '關閉',
+    title: '個人資料', enable: '開啟比賽提醒', disable: '關閉比賽提醒',
+    loading: '正在載入比賽提醒', saving: '正在儲存比賽提醒',
+    loadFailed: '無法載入提醒設定', saveFailed: '無法儲存提醒設定',
+    denied: '未同意接收提醒', permissionDenied: '通知已關閉。請在裝置設定中允許通知',
+    unavailable: '目前環境不支援比賽提醒', retry: '重試', settings: '裝置設定',
+    achievements: '成就', achievementsError: '無法載入成就',
+  },
+} as const;

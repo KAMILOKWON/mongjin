@@ -1,41 +1,34 @@
 import { Promotion } from '@apps-in-toss/web-framework';
 
-const DEFAULT_DAILY_PLAY_CODE = '01M1ATZT5780P7V9200S2EXZW7';
-const DEFAULT_DAILY_PLAY_AMOUNT = 100;
+const RETIRED_DAILY_PLAY_CODE = '01M1ATZT5780P7V9200S2EXZW7';
 const DEFAULT_DAILY_FIVE_GAMES_CODE = '01M1B15W0XHRZ7H0YMEX11KKWS';
 const DEFAULT_DAILY_FIVE_GAMES_AMOUNT = 10;
 const DAILY_FIVE_GAMES_TARGET = 5;
+const MAX_DAILY_GAME_IDS = 256;
 const CLAIM_MARKER_PREFIX = 'mongjin.ait.promotion-claim.v1';
 const DAILY_GAME_PROGRESS_KEY = 'mongjin.ait.daily-game-progress.v1';
+const configuredDailyFiveGamesCode = import.meta.env.VITE_TOSS_FIVE_GAME_PROMOTION_CODE?.trim();
+const dailyFiveGamesCodeIsRetired = configuredDailyFiveGamesCode === RETIRED_DAILY_PLAY_CODE;
 
 export interface PromotionReward {
-  id: 'daily-play' | 'daily-five-games';
+  id: 'daily-five-games';
   label: string;
   code: string;
   amount: number;
 }
 
-export const dailyPlayPromotion: PromotionReward = {
-  id: 'daily-play',
-  label: '하루 첫 대국',
-  code: import.meta.env.VITE_TOSS_PROMOTION_CODE?.trim() || DEFAULT_DAILY_PLAY_CODE,
-  amount: Number(import.meta.env.VITE_TOSS_PROMOTION_AMOUNT || DEFAULT_DAILY_PLAY_AMOUNT),
-};
-
 export const dailyFiveGamesPromotion: PromotionReward = {
   id: 'daily-five-games',
   label: '하루 5판',
-  code:
-    import.meta.env.VITE_TOSS_FIVE_GAME_PROMOTION_CODE?.trim() ||
-    DEFAULT_DAILY_FIVE_GAMES_CODE,
-  amount: Number(
-    import.meta.env.VITE_TOSS_FIVE_GAME_PROMOTION_AMOUNT ||
-      DEFAULT_DAILY_FIVE_GAMES_AMOUNT,
-  ),
+  code: dailyFiveGamesCodeIsRetired
+    ? DEFAULT_DAILY_FIVE_GAMES_CODE
+    : configuredDailyFiveGamesCode || DEFAULT_DAILY_FIVE_GAMES_CODE,
+  amount: Number(dailyFiveGamesCodeIsRetired
+    ? DEFAULT_DAILY_FIVE_GAMES_AMOUNT
+    : import.meta.env.VITE_TOSS_FIVE_GAME_PROMOTION_AMOUNT || DEFAULT_DAILY_FIVE_GAMES_AMOUNT),
 };
 
-export const promotionAmount = dailyPlayPromotion.amount;
-export const promotionTestRewards = [dailyPlayPromotion, dailyFiveGamesPromotion].filter(
+export const promotionTestRewards = [dailyFiveGamesPromotion].filter(
   (reward) => reward.code.startsWith('TEST_'),
 );
 export const isPromotionTestBuild = promotionTestRewards.length > 0;
@@ -46,12 +39,30 @@ export type PromotionClaimResult =
   | { status: 'unsupported' }
   | { status: 'error'; code: string | null; message: string };
 
+export interface CompletedGameEvidence {
+  gameId: string;
+  reason:
+    | 'goal'
+    | 'capture'
+    | 'surround'
+    | 'no-moves'
+    | 'forfeit'
+    | 'timeout'
+    | 'resign'
+    | 'disconnect';
+  humanMoveCount: number;
+  isPractice: boolean;
+  confirmed: boolean;
+}
+
 interface DailyGameProgress {
   date: string;
   count: number;
+  gameIds?: string[];
 }
 
 const inFlight = new Map<string, Promise<PromotionClaimResult>>();
+const memoryClaims = new Map<string, string>();
 let memoryProgress: DailyGameProgress | null = null;
 
 function localDateKey(now = new Date()): string {
@@ -66,14 +77,18 @@ function claimMarkerKey(code: string): string {
 }
 
 function claimedToday(reward: PromotionReward): boolean {
+  if (memoryClaims.get(reward.code) === localDateKey()) return true;
   try {
-    return localStorage.getItem(claimMarkerKey(reward.code)) === localDateKey();
+    const claimed = localStorage.getItem(claimMarkerKey(reward.code)) === localDateKey();
+    if (claimed) memoryClaims.set(reward.code, localDateKey());
+    return claimed;
   } catch {
     return false;
   }
 }
 
 function markClaimedToday(reward: PromotionReward): void {
+  memoryClaims.set(reward.code, localDateKey());
   try {
     localStorage.setItem(claimMarkerKey(reward.code), localDateKey());
   } catch {
@@ -88,18 +103,35 @@ function readDailyGameProgress(): DailyGameProgress {
       | DailyGameProgress
       | null;
     if (stored?.date === today && Number.isInteger(stored.count) && stored.count >= 0) {
-      memoryProgress = stored;
-      return stored;
+      const progress = {
+        date: today,
+        count: stored.count,
+        gameIds: Array.isArray(stored.gameIds)
+          ? stored.gameIds.filter((id): id is string => typeof id === 'string').slice(-MAX_DAILY_GAME_IDS)
+          : [],
+      };
+      // A failed write can leave localStorage behind the current session's progress.
+      if (memoryProgress?.date === today && memoryProgress.count >= progress.count) {
+        return memoryProgress;
+      }
+      memoryProgress = progress;
+      return progress;
     }
   } catch {
     if (memoryProgress?.date === today) return memoryProgress;
   }
-  return { date: today, count: 0 };
+  if (memoryProgress?.date === today) return memoryProgress;
+  return { date: today, count: 0, gameIds: [] };
 }
 
-function recordCompletedGame(): number {
+function recordCompletedGame(gameId: string): number | null {
   const current = readDailyGameProgress();
-  const next = { date: current.date, count: current.count + 1 };
+  if (current.gameIds?.includes(gameId)) return null;
+  const next = {
+    date: current.date,
+    count: Math.min(current.count + 1, DAILY_FIVE_GAMES_TARGET),
+    gameIds: [...(current.gameIds ?? []), gameId].slice(-MAX_DAILY_GAME_IDS),
+  };
   memoryProgress = next;
   try {
     localStorage.setItem(DAILY_GAME_PROGRESS_KEY, JSON.stringify(next));
@@ -107,6 +139,21 @@ function recordCompletedGame(): number {
     // 저장소를 쓸 수 없는 세션에서도 메모리 기준으로 5판을 셀 수 있다.
   }
   return next.count;
+}
+
+function isEligibleCompletedGame(evidence: CompletedGameEvidence): boolean {
+  return (
+    typeof evidence?.gameId === 'string' &&
+    evidence.gameId.trim().length > 0 &&
+    evidence.confirmed === true &&
+    evidence.isPractice === false &&
+    Number.isInteger(evidence.humanMoveCount) &&
+    evidence.humanMoveCount >= 1 &&
+    (evidence.reason === 'goal' ||
+      evidence.reason === 'capture' ||
+      evidence.reason === 'surround' ||
+      evidence.reason === 'no-moves')
+  );
 }
 
 function toPromotionError(error: unknown): PromotionClaimResult {
@@ -123,6 +170,13 @@ function toPromotionError(error: unknown): PromotionClaimResult {
 
 /** 성공한 프로모션은 해당 기기에서 같은 날 다시 요청하지 않는다. */
 export function claimPromotionReward(reward: PromotionReward): Promise<PromotionClaimResult> {
+  if (reward.code === RETIRED_DAILY_PLAY_CODE) {
+    return Promise.resolve({
+      status: 'error',
+      code: 'PROMOTION_DISABLED',
+      message: '종료된 프로모션 코드는 사용할 수 없어요.',
+    });
+  }
   if (claimedToday(reward)) return Promise.resolve({ status: 'already-claimed' });
   const pending = inFlight.get(reward.code);
   if (pending) return pending;
@@ -147,17 +201,18 @@ export function claimPromotionReward(reward: PromotionReward): Promise<Promotion
   return request;
 }
 
-export function claimDailyPromotionReward(): Promise<PromotionClaimResult> {
-  return claimPromotionReward(dailyPlayPromotion);
-}
-
 /**
- * 완료된 대국을 하루 단위로 누적하고 해당하는 리워드를 요청한다.
- * 첫 대국은 100원, 다섯 번째 대국부터는 하루 한 번 추가 10원을 요청한다.
+ * 클라이언트의 대국 완료 증거로 하루 단위 진행 상황을 누적한다.
+ * 서버의 부정 지급 방지 검증을 대신하지 않는다.
+ * 다섯 번째 서로 다른 유효 대국에서 하루 한 번 프로모션을 요청한다.
  */
-export function recordCompletedGameForPromotions(): Promise<PromotionClaimResult[]> {
-  const completedGames = recordCompletedGame();
-  const claims = [claimDailyPromotionReward()];
+export function recordCompletedGameForPromotions(
+  evidence: CompletedGameEvidence,
+): Promise<PromotionClaimResult[]> {
+  if (!isEligibleCompletedGame(evidence)) return Promise.resolve([]);
+  const completedGames = recordCompletedGame(evidence.gameId);
+  if (completedGames === null) return Promise.resolve([]);
+  const claims: Promise<PromotionClaimResult>[] = [];
   if (completedGames >= DAILY_FIVE_GAMES_TARGET) {
     claims.push(claimPromotionReward(dailyFiveGamesPromotion));
   }

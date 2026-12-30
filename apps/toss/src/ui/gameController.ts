@@ -1,3 +1,4 @@
+import { measureBoardFrame } from '../../app/BoardPresentation';
 import type { Coord, GameState, Move, Piece, Player } from '../../../../packages/game-core/src';
 import {
   DEFAULT_CONFIG,
@@ -27,13 +28,23 @@ import {
   OnlineClient,
   hasIdentity,
   hasTossIdentity,
+  storedPlayerId,
   type OnlineMatchReason,
   type OpponentProfile,
   type PlayerProfile,
 } from '../net/online';
+import type {
+  ClientPresence,
+  InvitationErrorCode,
+  MatchInvitation,
+} from '../../../../src/net/invitationProtocol';
+import { PRESENCE_REFRESH_MS } from '../../../../src/net/invitationProtocol';
 import { TossProfileStore } from '../profile/catalog';
 import { loginWithToss } from '../net/tossLogin';
 import { exportGameMgn } from '../../../../bot/learning/gameRecord';
+import type { CompletedGameEvidence } from '../platform/promotion';
+import { MoveSound } from '../platform/moveSound';
+import { FIRST_PLAY_TURNS, FirstMoveProgress, firstPlayGuide, humanMoveCount, shouldOfferFirstPlay, type FirstPlayGuide } from './firstPlay';
 
 const PLAYER_KO: Record<Player, string> = { BLACK: '흑', WHITE: '백' };
 const DEFAULT_PROFILE_NAME = '나그네';
@@ -46,6 +57,10 @@ const REASON_KO: Record<WinReason, string> = {
 
 type ForcedResult = { winner: Player; reason: WinReason | 'timeout' | 'forfeit' };
 type RawResult = GameResult | ForcedResult;
+
+function localGameId(): string {
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 /** 모바일과 동일한 관점 문장 카피 */
 export function resultTitleCopy(raw: RawResult, humanSide: Player, quick: boolean): string {
@@ -114,34 +129,34 @@ function tutorialLessons(): TutorialLesson[] {
   return [
     {
       title: '호위를 놓아 볼까요?',
-      coach: '흑부터 시작해요. 검은 왕 바로 위에 파랗게 빛나는 칸을 눌러 호위를 놓아 보세요.',
+      coach: '흑부터 시작해요.\n검은 왕 바로 위의 파란 칸에\n호위를 놓아 보세요.',
       hintIdle: '파란 칸을 눌러 호위를 놓아 보세요', hintArmed: '파란 칸을 눌러 호위를 놓아 보세요',
       state: () => initialState(DEFAULT_CONFIG), move: { kind: 'PLACE', to: { r: 7, c: 4 } }, showGoals: false,
     },
     {
       title: '왕을 움직여 볼까요?',
-      coach: '한 번에 한 가지 행동만 할 수 있어요. 왕을 누른 다음 파란 칸으로 옮겨 보세요.',
+      coach: '한 차례에는 한 가지 행동만 해요.\n왕을 먼저 누르고,\n파란 칸으로 옮겨 보세요.',
       hintIdle: '파란 왕을 먼저 눌러 보세요', hintArmed: '파란 칸으로 왕을 옮겨 보세요',
       state: () => { const state = applyMove(initialState(DEFAULT_CONFIG), { kind: 'PLACE', to: { r: 7, c: 4 } }); state.turn = 'BLACK'; return state; },
       move: { kind: 'MOVE', from: { r: 8, c: 4 }, to: { r: 7, c: 3 } }, showGoals: false,
     },
     {
       title: '호위로 잡아 볼까요?',
-      coach: '호위는 상하좌우로 움직여요. 상대 호위가 있는 칸으로 이동하면 잡을 수 있어요.',
+      coach: '호위는 상하좌우로 움직여요.\n상대 호위가 있는 칸으로 가면\n그 호위를 잡을 수 있어요.',
       hintIdle: '파란 호위를 먼저 눌러 보세요', hintArmed: '흰 호위를 눌러 잡아 보세요',
       state: () => makeTutorialState([[8, 4, 'BLACK', 'KING'], [6, 4, 'BLACK', 'GUARD'], [0, 4, 'WHITE', 'KING'], [5, 4, 'WHITE', 'GUARD']], 7, 7),
       move: { kind: 'MOVE', from: { r: 6, c: 4 }, to: { r: 5, c: 4 } }, showGoals: false,
     },
     {
       title: '왕을 잡으면 끝나요',
-      coach: '호위는 목적지에는 들어갈 수 없지만 그 칸에 왕이 있으면 잡을 수 있어요. 왕을 잡으면 대국이 끝나요.',
+      coach: '호위는 목적지에 들어갈 수 없어요.\n단, 그 칸에 있는 상대 왕은 잡을 수 있어요.\n왕을 잡으면 이겨요.',
       hintIdle: '파란 호위를 먼저 눌러 보세요', hintArmed: '흰 왕을 눌러 잡아 보세요',
       state: () => makeTutorialState([[8, 4, 'BLACK', 'KING'], [1, 4, 'BLACK', 'GUARD'], [0, 4, 'WHITE', 'KING']], 7, 8),
       move: { kind: 'MOVE', from: { r: 1, c: 4 }, to: { r: 0, c: 4 } }, showGoals: true,
     },
     {
       title: '목적지로 가 볼까요?',
-      coach: '색이 다른 위쪽 가운데 세 칸이 목적지예요. 왕을 그중 한 칸으로 옮기면 이겨요.',
+      coach: '위쪽 가운데, 색이 다른 세 칸이 목적지예요.\n왕을 그중 한 칸으로 옮기면 이겨요.',
       hintIdle: '파란 왕을 먼저 눌러 보세요', hintArmed: '파란 목적지 칸을 눌러 보세요',
       state: () => makeTutorialState([[1, 3, 'BLACK', 'KING'], [0, 4, 'WHITE', 'KING']]),
       move: { kind: 'MOVE', from: { r: 1, c: 3 }, to: { r: 0, c: 3 } }, showGoals: true,
@@ -162,6 +177,13 @@ export interface GameSnapshot {
   onlineWaiting: boolean;
   /** 서버가 세션을 무효화해 재로그인이 필요한 상태 */
   onlineLoggedOut: boolean;
+  pendingInvitation: MatchInvitation | null;
+  invitationDirection: 'incoming' | 'outgoing' | null;
+  invitationError: InvitationErrorCode | null;
+  invitationActionPending: boolean;
+  showOnline: boolean;
+  showOnlinePending: boolean;
+  showOnlineError: boolean;
   onlineMatchKind: 'random' | 'friend' | null;
   onlineOpponent: OpponentProfile | null;
   profile: PlayerProfile | null;
@@ -186,8 +208,21 @@ export interface GameSnapshot {
   tutorialShowsGoals: boolean;
   /** 빠른 대전 수 제한 시각. 없으면 시계를 숨긴다 */
   moveDeadline: number | null;
+  /** 대국 중 내 연결이 끊겨 자동으로 다시 연결하는 중. 이 동안은 착수를 막는다. */
+  onlineReconnecting: boolean;
+  /** 상대 연결이 끊겨 서버가 자리를 지켜 주는 마감 시각 */
+  opponentAwayUntil: number | null;
+  /** 방금 끝난 빠른 대전의 점수 변화. 친구 대전·연습에는 없다. */
+  resultRatingDelta: number | null;
+  /** 끝난 친구 대전의 재대결 진행 상태 */
+  rematch: 'idle' | 'waiting' | 'requested' | 'unavailable';
   /** 대국 종료 시 MGN 기보 텍스트 (학습·저장용) */
   lastMgn: string | null;
+  needsFirstPlay: boolean;
+  firstPlayGuide: FirstPlayGuide | null;
+  firstPlayComplete: boolean;
+  isFirstPlayPractice: boolean;
+  promotionEvidence: CompletedGameEvidence | null;
 }
 
 type Listener = () => void;
@@ -198,6 +233,8 @@ export class GameController {
   private humanSide: Player = 'BLACK';
   private aiSide: Player = 'WHITE';
   private onlineSide: Player | null = null;
+  private onlineBoardReady = false;
+  private readonly moveSound = new MoveSound();
   private states: GameState[] = [initialState(this.config)];
   private selected: Coord | null = null;
   private aiThinking = false;
@@ -206,10 +243,37 @@ export class GameController {
   private onlineMatchKind: 'random' | 'friend' | null = null;
   private onlineOpponent: OpponentProfile | null = null;
   private profile: PlayerProfile | null = null;
+  private pendingInvitation: MatchInvitation | null = null;
+  private invitationDirection: 'incoming' | 'outgoing' | null = null;
+  private invitationError: InvitationErrorCode | null = null;
+  private invitationActionPending = false;
+  private invitationActionId: string | null = null;
+  private readonly settledInvitationIds = new Set<string>();
+  private awaitingInvitedMatch = false;
+  private invitedMatchPrepared = false;
+  private rejectNextInvitedMatch = false;
+  private ignoreNextRoomState = false;
+  private ignoreNextRoomStatus = false;
+  private showOnline = true;
+  private showOnlinePending = false;
+  private showOnlineError = false;
+  private activePlay = false;
+  private presenceHeartbeatTimer: number | null = null;
+  private readonly firstMoveProgress = new FirstMoveProgress(storedPlayerId());
+  private initialSession: Promise<void> | null = null;
+  private loginAttempt: Promise<boolean> | null = null;
+  private destroyed = false;
+  private firstPlayPractice = false;
+  private firstPlayGuided = false;
+  private gameId = localGameId();
+  private serverResultConfirmed = false;
   private onlineStatus = '';
   private onlineError = false;
   private listeners = new Set<Listener>();
   private boardEl: HTMLElement | null = null;
+  private boardCells: HTMLButtonElement[] = [];
+  private boardMoveTargets = new Map<string, Move>();
+  private boardPlaceTargets = new Map<string, Move>();
   private snapshot: GameSnapshot;
   private learningRecorded = false;
   private aiTurnId = 0;
@@ -219,6 +283,14 @@ export class GameController {
   private ghostNote: string | null = null;
   private ghostFidelity = 1;
   private moveDeadline: number | null = null;
+  /** 서버가 시계를 관리하면 시간패도 서버가 판정한다. 구버전 서버에서는 기존 로컬 시계를 쓴다. */
+  private serverClock = false;
+  private onlineReconnecting = false;
+  private opponentAwayUntil: number | null = null;
+  /** 이번 빠른 대전을 시작할 때의 공식 점수 */
+  private ratingAtMatchStart: number | null = null;
+  private resultRatingDelta: number | null = null;
+  private rematch: 'idle' | 'waiting' | 'requested' | 'unavailable' = 'idle';
   private moveClockTimer: number | null = null;
   private moveClockToken = 0;
   private forcedResult: ForcedResult | null = null;
@@ -240,43 +312,103 @@ export class GameController {
   private tutShowsGoals = false;
 
   private online = new OnlineClient({
-    onState: (state) => {
+    onState: (state, turnTimeLeftMs) => {
+      if (this.ignoreNextRoomState) {
+        this.ignoreNextRoomState = false;
+        return;
+      }
+      if (turnTimeLeftMs !== undefined) this.serverClock = true;
+      const previous = this.current();
+      const hasNewMove = this.isOnlineMode() && this.onlineSide !== null && this.onlineBoardReady
+        && state.history.length === previous.history.length + 1
+        && previous.history.every((move, index) => sameMove(move, state.history[index]!));
+      this.onlineBoardReady = true;
       this.states = [state];
+      if (hasNewMove) this.moveSound.play();
+      if (this.onlineSide && humanMoveCount(state.history.length, this.onlineSide) > 0) {
+        this.firstMoveProgress.recordMove();
+      }
       this.selected = null;
       this.onlineWaiting = false;
-      this.syncOnlineMoveClock(state);
+      this.syncOnlineMoveClock(state, this.onlineSide, turnTimeLeftMs);
       this.notify();
     },
     onJoined: (roomId, side) => {
+      this.onlineBoardReady = false;
       this.onlineMatchKind = 'friend';
       this.onlineOpponent = null;
       this.onlineSide = side;
       this.onlineWaiting = side === 'BLACK';
-      this.onlineStatus = `입장코드 ${roomId} · ${PLAYER_KO[side]}`;
+      this.onlineStatus = `입장 코드: ${roomId}`;
       this.onlineError = false;
       this.notify();
     },
-    onMatchFound: (_roomId, side, opponent) => {
-      if (this.pendingActionGen !== this.matchGeneration && this.onlineMatchKind !== 'friend') return;
+    onMatchFound: (_roomId, side, opponent, matchKind) => {
+      if (matchKind === 'friend' && this.rejectNextInvitedMatch) {
+        this.rejectNextInvitedMatch = false;
+        this.ignoreNextRoomState = true;
+        this.ignoreNextRoomStatus = true;
+        this.online.disconnect();
+        return;
+      }
+      if (matchKind === 'friend' && this.isActuallyBusy()) {
+        // A late invitation match must never replace an active local/AI/tournament game.
+        this.ignoreNextRoomState = true;
+        this.ignoreNextRoomStatus = true;
+        this.online.disconnect();
+        return;
+      }
+      if (this.awaitingInvitedMatch && matchKind !== 'friend') return;
+      const invitationMatch = this.awaitingInvitedMatch || this.pendingInvitation !== null;
+      if (matchKind === 'friend' && invitationMatch && !this.invitedMatchPrepared) this.prepareInvitedFriendMatch();
+      else if (matchKind === 'friend' && !invitationMatch && this.onlineMatchKind !== 'friend') this.prepareInvitedFriendMatch();
+      if (matchKind === 'friend') {
+        if (this.pendingInvitation) this.rememberSettledInvitation(this.pendingInvitation.id);
+        this.pendingInvitation = null;
+        this.invitationDirection = null;
+        this.invitationError = null;
+        this.invitationActionPending = false;
+        this.invitationActionId = null;
+        this.invitedMatchPrepared = false;
+      }
+      if (matchKind !== 'friend' && this.pendingActionGen !== this.matchGeneration && this.onlineMatchKind !== 'friend') return;
+      if (matchKind === 'friend' && this.onlineMatchKind === 'friend' && this.isGameOver()) {
+        // 재대결: 끝난 판을 치우고 서버가 연 새 판(흑백 교대)으로 시작한다.
+        this.beginRound();
+        this.states = [initialState(this.config)];
+        this.selected = null;
+      }
+      this.rematch = 'idle';
+      this.resultRatingDelta = null;
+      this.ratingAtMatchStart = matchKind !== 'friend' && this.onlineMatchKind !== 'friend' ? this.profile?.rating ?? null : null;
+      this.onlineBoardReady = false;
       this.pendingActionGen = -1;
       this.onlineSide = side;
       this.onlineWaiting = false;
-      // 입장코드(친구) 방의 MATCH_FOUND에서는 friend를 유지한다
-      if (this.onlineMatchKind !== 'friend') this.onlineMatchKind = 'random';
+      this.humanSide = side;
+      this.onlineMatchKind = matchKind === 'friend' || this.onlineMatchKind === 'friend' ? 'friend' : 'random';
       this.onlineOpponent = opponent;
-      this.onlineStatus = opponent.isBot
-        ? `${opponent.name}와 대국해요 · ${PLAYER_KO[side]}`
-        : `${opponent.name} 님과 매칭됐어요 · ${PLAYER_KO[side]}`;
+      this.awaitingInvitedMatch = false;
+      this.onlineReconnecting = false;
+      this.opponentAwayUntil = null;
+      this.onlineStatus = `대국 상대: ${opponent.name}`;
       this.onlineError = false;
       this.syncOnlineMoveClock(this.current(), side);
       this.notify();
     },
     onMatchResult: (winner, reason) => {
+      this.serverResultConfirmed = true;
       const reasonLabel: Record<OnlineMatchReason, string> = {
         ...REASON_KO,
         forfeit: '상대가 대국을 떠남',
+        timeout: '시간 초과',
       };
-      this.onlineStatus = `${PLAYER_KO[winner]} 승리 · ${reasonLabel[reason]}`;
+      const rating = this.profile?.rating;
+      this.resultRatingDelta = this.ratingAtMatchStart !== null && typeof rating === 'number' ? rating - this.ratingAtMatchStart : null;
+      this.ratingAtMatchStart = null;
+      this.onlineReconnecting = false;
+      this.opponentAwayUntil = null;
+      this.onlineStatus = `${PLAYER_KO[winner]} 승리 (${reasonLabel[reason]})`;
       this.onlineError = false;
       this.onlineWaiting = false;
       // 서버 판정을 결과 스냅샷에도 반영해야 forfeit를 포함한 모든 정상 종료가
@@ -288,6 +420,9 @@ export class GameController {
     },
     onProfile: (profile) => {
       this.profile = profile;
+      if (typeof profile.showOnline === 'boolean') this.showOnline = profile.showOnline;
+      this.firstMoveProgress.syncProfile(profile.playerId, profile.hasPlayedMove);
+      this.reportLocalFirstMove();
       this.onlineLoggedOut = false;
       try {
         const onlineProfile = this.profiles.mergeOnlineProfile(profile);
@@ -319,6 +454,63 @@ export class GameController {
       if (hadGame) this.showToast('상대가 대국을 떠났어요');
       this.notify();
     },
+    onConnectionLost: () => {
+      if (!this.isOnlineMode() || this.isGameOver()) return;
+      this.onlineReconnecting = true;
+      this.selected = null;
+      this.notify();
+    },
+    onResumed: (match) => {
+      if (!this.isOnlineMode()) return;
+      this.onlineReconnecting = false;
+      this.onlineSide = match.side;
+      this.humanSide = match.side;
+      if (match.opponent) this.onlineOpponent = match.opponent;
+      this.onlineBoardReady = true;
+      this.states = [match.state];
+      this.selected = null;
+      this.onlineWaiting = false;
+      this.onlineStatus = '';
+      this.onlineError = false;
+      this.syncOnlineMoveClock(match.state, match.side, match.turnTimeLeftMs);
+      this.notify();
+    },
+    onResumeFailed: (result) => {
+      this.onlineReconnecting = false;
+      this.opponentAwayUntil = null;
+      if (!this.isOnlineMode() || this.isGameOver()) { this.notify(); return; }
+      if (result) {
+        this.serverResultConfirmed = true;
+        this.forcedResult = { winner: result.winner, reason: result.reason };
+        this.clearMoveClock();
+        this.notify();
+        return;
+      }
+      this.reset();
+      this.onlineStatus = '다시 연결하지 못해 대국을 종료했어요';
+      this.onlineError = true;
+      this.notify();
+    },
+    onOpponentDisconnected: (graceMs) => {
+      if (!this.isOnlineMode() || this.isGameOver()) return;
+      this.opponentAwayUntil = Date.now() + graceMs;
+      this.notify();
+    },
+    onOpponentReconnected: () => {
+      this.opponentAwayUntil = null;
+      this.notify();
+    },
+    onRematchRequested: () => {
+      if (this.rematch !== 'idle') return;
+      this.rematch = 'requested';
+      this.notify();
+    },
+    onRematchUnavailable: () => {
+      if (this.rematch === 'unavailable') return;
+      this.rematch = 'unavailable';
+      this.showToast('친구가 나가 재대결할 수 없어요');
+      this.notify();
+    },
     onMatchmakingTimeout: () => this.fallbackRandomMatch(),
     onError: (msg) => {
       if (this.isGameOver()) return; // 종료 후 늦게 도착하는 오류는 결과 화면을 망치지 않는다
@@ -335,8 +527,79 @@ export class GameController {
       this.notify();
     },
     onStatus: (msg) => {
+      if (this.ignoreNextRoomStatus) {
+        this.ignoreNextRoomStatus = false;
+        return;
+      }
       this.onlineStatus = msg;
       this.onlineError = false;
+      this.notify();
+    },
+    onInvitation: (invitation, direction) => {
+      if (this.settledInvitationIds.has(invitation.id)) return;
+      if (this.pendingInvitation) return;
+      if (direction === 'incoming' && (this.isActuallyBusy() || this.awaitingInvitedMatch || !this.isDocumentVisible())) {
+        this.rememberSettledInvitation(invitation.id);
+        if (this.online.connected) void this.online.respondInvitation(invitation.id, false).catch(() => {});
+        return;
+      }
+      this.pendingInvitation = invitation;
+      this.invitationDirection = direction;
+      this.invitationError = null;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.notify();
+    },
+    onInvitationClosed: (invitationId, reason) => {
+      this.rememberSettledInvitation(invitationId);
+      if (this.pendingInvitation?.id !== invitationId) return;
+      this.pendingInvitation = null;
+      this.invitationDirection = null;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.invitationError = null;
+      if (reason === 'accepted') {
+        if (this.isActuallyBusy() || !this.isDocumentVisible()) {
+          this.awaitingInvitedMatch = false;
+          this.rejectNextInvitedMatch = true;
+        } else this.prepareInvitedFriendMatch(true);
+      }
+      else this.awaitingInvitedMatch = false;
+      this.notify();
+    },
+    onInvitationError: (code, invitationId) => {
+      if (invitationId && invitationId !== this.pendingInvitation?.id) return;
+      this.invitationError = code;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      if (code === 'BUSY' || code === 'UNAVAILABLE' || code === 'NOT_FOUND' || code === 'INVALID_REQUEST') {
+        this.awaitingInvitedMatch = false;
+      }
+      if (code === 'SAVE_FAILED') {
+        this.showOnlinePending = false;
+        this.showOnlineError = true;
+      }
+      this.notify();
+    },
+    onOnlineVisibility: (showOnline) => {
+      this.showOnline = showOnline;
+      this.showOnlinePending = false;
+      this.showOnlineError = false;
+      this.notify();
+    },
+    onDisconnected: () => {
+      if (this.pendingInvitation) this.rememberSettledInvitation(this.pendingInvitation.id);
+      this.pendingInvitation = null;
+      this.invitationDirection = null;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.awaitingInvitedMatch = false;
+      this.invitedMatchPrepared = false;
+      this.rejectNextInvitedMatch = false;
+      if (this.showOnlinePending) {
+        this.showOnlinePending = false;
+        this.showOnlineError = true;
+      }
       this.notify();
     },
   });
@@ -344,6 +607,58 @@ export class GameController {
   constructor() {
     this.profiles.hydrate();
     this.snapshot = this.buildSnapshot();
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', this.onVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', this.onPageHide);
+      window.addEventListener('pageshow', this.onPageShow);
+    }
+  }
+
+  /** Foreground idle state and interrupted-game recovery follow the document lifecycle. */
+  private onVisibilityChange = () => {
+    const visible = document.visibilityState === 'visible';
+    this.online.setDocumentVisible?.(visible);
+    if (visible) this.startPresenceHeartbeat();
+    else this.stopPresenceHeartbeat();
+    this.refreshPresence();
+    if (!visible) return;
+    if (this.isOnlineMode() && this.onlineSide !== null && !this.isGameOver()) void this.online.checkConnection();
+    else if (hasIdentity()) void this.connectForPresence();
+  };
+
+  private onPageHide = () => {
+    this.online.setDocumentVisible?.(false);
+    this.stopPresenceHeartbeat();
+    this.refreshPresence(true);
+  };
+  private onPageShow = () => {
+    const visible = typeof document !== 'undefined' && document.visibilityState === 'visible';
+    this.online.setDocumentVisible?.(visible);
+    if (visible) this.startPresenceHeartbeat();
+    else this.stopPresenceHeartbeat();
+    this.refreshPresence(!visible);
+    if (visible && this.isOnlineMode() && this.onlineSide !== null && !this.isGameOver()) void this.online.checkConnection();
+    else if (visible && hasIdentity()) void this.connectForPresence();
+  };
+
+  private startPresenceHeartbeat() {
+    if (this.presenceHeartbeatTimer !== null || typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    this.presenceHeartbeatTimer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        this.stopPresenceHeartbeat();
+        this.online.setDocumentVisible?.(false);
+        this.refreshPresence(true);
+        return;
+      }
+      if (!this.online.connected && hasIdentity()) void this.connectForPresence();
+      this.refreshPresence(false);
+    }, PRESENCE_REFRESH_MS);
+  }
+
+  private stopPresenceHeartbeat() {
+    if (this.presenceHeartbeatTimer === null) return;
+    window.clearInterval(this.presenceHeartbeatTimer);
+    this.presenceHeartbeatTimer = null;
   }
 
   subscribe(fn: Listener): () => void {
@@ -352,6 +667,7 @@ export class GameController {
   }
 
   attachBoard(el: HTMLElement) {
+    if (this.boardEl !== el) this.detachBoard();
     this.boardEl = el;
     this.renderBoard();
   }
@@ -362,6 +678,9 @@ export class GameController {
       this.boardEl.innerHTML = '';
       this.boardEl = null;
     }
+    this.boardCells = [];
+    this.boardMoveTargets.clear();
+    this.boardPlaceTargets.clear();
   }
 
   /** 보드 DOM은 유지하고 크기만 다시 그린다 */
@@ -376,19 +695,20 @@ export class GameController {
   private buildSnapshot(): GameSnapshot {
     const state = this.current();
     const rawResult: RawResult | null = this.forcedResult ?? getResult(state, this.config);
+    const ownMoves = humanMoveCount(state.history.length, this.onlineSide ?? this.humanSide);
     const quick = this.isQuickMatch();
     let turnLabel = `${PLAYER_KO[state.turn]} 차례`;
     if (this.tutActive) turnLabel = '튜토리얼';
     else if (this.aiThinking) {
       if (this.quickGhost) {
-        turnLabel += ' · 상대가 생각 중…';
+        turnLabel += '\n상대가 생각 중…';
       } else {
         const difficulty = AI_DIFFICULTY_PRESETS[this.settings.aiDifficulty].label;
-        turnLabel += ` · 컴퓨터(${difficulty}) 생각 중…`;
+        turnLabel += `\n컴퓨터(${difficulty}) 생각 중…`;
       }
     }
-    else if (this.isOnlineMode() && this.onlineWaiting) turnLabel += ' · 상대 대기 중…';
-    else if (this.isOnlineMode() && this.onlineSide && !this.isMyTurn(state)) turnLabel += ' · 상대 차례';
+    else if (this.isOnlineMode() && this.onlineWaiting) turnLabel += '\n상대 대기 중…';
+    else if (this.isOnlineMode() && this.onlineSide && !this.isMyTurn(state)) turnLabel += '\n상대 차례';
 
     // MGN 기보와 스냅샷 결과는 core 이유만 담는다 (timeout/forfeit는 표시 계열로 변환)
     let lastMgn: string | null = null;
@@ -437,6 +757,13 @@ export class GameController {
       aiThinking: this.aiThinking,
       onlineWaiting: this.onlineWaiting,
       onlineLoggedOut: this.onlineLoggedOut,
+      pendingInvitation: this.pendingInvitation,
+      invitationDirection: this.invitationDirection,
+      invitationError: this.invitationError,
+      invitationActionPending: this.invitationActionPending,
+      showOnline: this.showOnline,
+      showOnlinePending: this.showOnlinePending,
+      showOnlineError: this.showOnlineError,
       onlineMatchKind: this.onlineMatchKind,
       onlineOpponent: this.onlineOpponent,
       profile: this.profile,
@@ -461,7 +788,25 @@ export class GameController {
       tutorialHint: this.tutHint,
       tutorialShowsGoals: this.tutShowsGoals,
       moveDeadline: quick ? this.moveDeadline : null,
+      onlineReconnecting: this.onlineReconnecting && this.onlineSide !== null && !this.isGameOver(),
+      resultRatingDelta: this.isGameOver() ? this.resultRatingDelta : null,
+      rematch: this.rematch,
+      opponentAwayUntil: this.onlineSide !== null && !this.isGameOver() ? this.opponentAwayUntil : null,
       lastMgn,
+      needsFirstPlay: shouldOfferFirstPlay(this.profile, hasIdentity(), this.firstMoveProgress.hasPlayedMove),
+      firstPlayGuide: this.firstPlayGuided ? firstPlayGuide(state, this.config, ownMoves, this.selected) : null,
+      firstPlayComplete: this.firstPlayGuided && ownMoves >= FIRST_PLAY_TURNS,
+      isFirstPlayPractice: this.firstPlayPractice,
+      promotionEvidence: rawResult && !this.tutActive ? {
+        gameId: this.gameId,
+        reason: rawResult.reason,
+        humanMoveCount: ownMoves,
+        isPractice: this.firstPlayPractice,
+        // Friend games finish through a validated server STATE, without MATCH_RESULT.
+        confirmed: this.isOnlineMode() && this.onlineMatchKind !== 'friend'
+          ? this.serverResultConfirmed
+          : Boolean(getResult(state, this.config)),
+      } : null,
     };
   }
 
@@ -483,6 +828,8 @@ export class GameController {
     this.tutAllowed = null;
     this.tutSelected = null;
     this.settings.mode = mode;
+    this.firstPlayPractice = false;
+    this.firstPlayGuided = false;
     if (this.isOnlineMode()) {
       this.online.disconnect();
       this.onlineSide = null;
@@ -491,7 +838,9 @@ export class GameController {
       this.onlineStatus = '';
       this.onlineError = false;
     } else {
-      this.online.disconnect();
+      // Keep the authenticated presence socket when entering online mode from the home
+      // screen. Leaving online mode still closes it; the shell reconnects with this identity.
+      if (mode !== 'online') this.online.disconnect();
       this.onlineSide = null;
       this.onlineMatchKind = null;
       this.onlineOpponent = null;
@@ -547,9 +896,21 @@ export class GameController {
     this.newGame();
   }
 
+  /** 끝난 친구 대전을 같은 친구와 다시 둔다. 두 사람이 모두 누르면 흑백을 바꿔 시작한다. */
+  requestRematch() {
+    if (this.rematch === 'waiting' || this.rematch === 'unavailable') return;
+    if (this.online.requestRematch()) this.rematch = 'waiting';
+    else {
+      this.rematch = 'unavailable';
+      this.showToast('친구가 나가 재대결할 수 없어요');
+    }
+    this.notify();
+  }
+
   async createRoom() {
     if (!this.isOnlineMode()) this.setMode('online');
     this.onlineMatchKind = 'friend';
+    this.beginRound();
     this.onlineOpponent = null;
     this.onlineSide = null;
     this.onlineWaiting = true;
@@ -572,6 +933,7 @@ export class GameController {
       return;
     }
     if (!this.isOnlineMode()) this.setMode('online');
+    this.beginRound();
     this.matchGeneration += 1;
     this.pendingActionGen = this.matchGeneration;
     this.onlineMatchKind = 'friend';
@@ -592,6 +954,7 @@ export class GameController {
 
   async startRandomMatch() {
     if (!this.isOnlineMode()) this.setMode('online');
+    this.beginRound();
     this.matchGeneration += 1;
     this.pendingActionGen = this.matchGeneration;
     this.onlineMatchKind = 'random';
@@ -658,6 +1021,171 @@ export class GameController {
   /** 토스 로그인으로 발급된 세션인지 (앱인토스 랜덤 대전용) */
   hasTossIdentity(): boolean {
     return hasTossIdentity();
+  }
+
+  /** Keep the authenticated home socket available for invitations after leaving a match. */
+  async connectForPresence() {
+    if (this.destroyed || this.onlineLoggedOut || (typeof document !== 'undefined' && document.visibilityState !== 'visible')) return;
+    this.refreshPresence();
+    try { await this.online.connect(); } catch { /* Home presence is best-effort. */ }
+  }
+
+  setActivePlay(active: boolean) {
+    if (this.activePlay === active) return;
+    this.activePlay = active;
+    this.refreshPresence();
+  }
+
+  sendInvitation(playerId: string) {
+    const ownPlayerId = this.profile?.playerId ?? storedPlayerId();
+    if (!playerId || playerId === ownPlayerId) {
+      this.invitationError = 'SELF_INVITE';
+      this.notify();
+      return;
+    }
+    if (!this.isDocumentVisible()) {
+      this.invitationError = 'UNAVAILABLE';
+      this.notify();
+      return;
+    }
+    if (this.isActuallyBusy()) {
+      this.invitationError = 'BUSY';
+      this.notify();
+      return;
+    }
+    if (this.pendingInvitation || this.invitationActionPending) {
+      this.invitationError = 'PENDING';
+      this.notify();
+      return;
+    }
+    this.invitationError = null;
+    this.invitationActionPending = true;
+    this.invitationActionId = `send:${playerId}`;
+    this.notify();
+    void this.online.sendInvitation(playerId).catch(() => {
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.invitationError = 'UNAVAILABLE';
+      this.notify();
+    });
+  }
+
+  respondToInvitation(invitationId: string, accept: boolean) {
+    if (this.pendingInvitation?.id !== invitationId) return;
+    if (accept && (!this.isDocumentVisible() || this.isActuallyBusy())) {
+      this.invitationError = this.isDocumentVisible() ? 'BUSY' : 'UNAVAILABLE';
+      if (this.online.connected) {
+        this.invitationActionPending = true;
+        this.invitationActionId = invitationId;
+        this.notify();
+        void this.online.respondInvitation(invitationId, false).catch(() => {
+          if (this.invitationActionId !== invitationId) return;
+          this.invitationActionPending = false;
+          this.invitationActionId = null;
+          this.notify();
+        });
+      } else this.notify();
+      return;
+    }
+    this.invitationError = null;
+    this.invitationActionPending = true;
+    this.invitationActionId = invitationId;
+    if (accept) this.awaitingInvitedMatch = true;
+    this.notify();
+    void this.online.respondInvitation(invitationId, accept).catch(() => {
+      if (this.invitationActionId !== invitationId) return;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.awaitingInvitedMatch = false;
+      this.invitationError = 'UNAVAILABLE';
+      this.notify();
+    });
+  }
+
+  cancelInvitation(invitationId: string) {
+    this.invitationError = null;
+    this.invitationActionPending = true;
+    this.invitationActionId = invitationId;
+    this.notify();
+    void this.online.cancelInvitation(invitationId).catch(() => {
+      if (this.invitationActionId !== invitationId) return;
+      this.invitationActionPending = false;
+      this.invitationActionId = null;
+      this.invitationError = 'UNAVAILABLE';
+      this.notify();
+    });
+  }
+
+  setOnlineVisibility(showOnline: boolean) {
+    if (this.showOnlinePending || this.showOnline === showOnline) return;
+    this.showOnlinePending = true;
+    this.showOnlineError = false;
+    this.invitationError = null;
+    this.notify();
+    void this.online.setOnlineVisibility(showOnline).catch(() => {
+      if (!this.showOnlinePending) return;
+      this.showOnlinePending = false;
+      this.showOnlineError = true;
+      this.invitationError = 'SAVE_FAILED';
+      this.notify();
+    });
+  }
+
+  private refreshPresence(hiddenOverride?: boolean) {
+    if (this.onlineLoggedOut) return;
+    const hidden = hiddenOverride ?? (typeof document !== 'undefined' && document.visibilityState !== 'visible');
+    const presence: ClientPresence = hidden ? 'background' : this.activePlay ? 'playing' : 'idle';
+    this.online.updatePresence?.(presence);
+  }
+
+  private isDocumentVisible(): boolean {
+    return typeof document === 'undefined' || document.visibilityState === 'visible';
+  }
+
+  /** The App shell feeds real screen state; queueing alone remains eligible for invitations. */
+  private isActuallyBusy(): boolean {
+    return this.activePlay || (this.isOnlineMode()
+      && this.onlineSide !== null
+      && this.onlineOpponent !== null
+      && !this.onlineWaiting
+      && !this.isGameOver());
+  }
+
+  private prepareInvitedFriendMatch(waitForServerMatch = false) {
+    this.awaitingInvitedMatch = waitForServerMatch;
+    this.invitedMatchPrepared = waitForServerMatch;
+    if (waitForServerMatch) this.online.prepareAcceptedInvitationMatch();
+    this.recordQuickResultIfEnded();
+    this.cancelAiTurn();
+    this.clearMoveClock();
+    this.matchGeneration += 1;
+    this.pendingActionGen = this.matchGeneration;
+    this.settings.mode = 'online';
+    this.onlineMatchKind = 'friend';
+    this.onlineOpponent = null;
+    this.onlineSide = null;
+    this.onlineWaiting = true;
+    this.onlineStatus = '';
+    this.onlineError = false;
+    this.onlineBoardReady = false;
+    this.quickGhost = null;
+    this.quickTape = null;
+    this.quickRecorded = false;
+    this.ghostNote = null;
+    this.ghostFidelity = 1;
+    this.forcedResult = null;
+    this.rematch = 'idle';
+    this.beginRound();
+    this.states = [initialState(this.config)];
+    this.selected = null;
+  }
+
+  private rememberSettledInvitation(invitationId: string) {
+    this.settledInvitationIds.add(invitationId);
+    if (this.settledInvitationIds.size > 64) {
+      const oldest = this.settledInvitationIds.values().next().value as string | undefined;
+      if (oldest) this.settledInvitationIds.delete(oldest);
+    }
   }
 
   async refreshProfile() {
@@ -756,14 +1284,75 @@ export class GameController {
   }
 
   init(options?: { fetchProfile?: boolean }) {
+    this.destroyed = false;
+    this.moveSound.prepare();
     this.applySidesFromSettings();
+    const visible = typeof document === 'undefined' || document.visibilityState === 'visible';
+    this.online.setDocumentVisible?.(visible);
+    if (visible) this.startPresenceHeartbeat();
+    else this.stopPresenceHeartbeat();
+    this.refreshPresence(!visible);
     this.notify();
     this.maybeAiTurn();
     if (options?.fetchProfile !== false) {
       // 토스 미니앱에서는 저장된 세션이 없으면 토스 로그인으로 프로필을 묶는다.
       // 일반 브라우저·개발 환경에서는 조용히 게스트로 계속한다.
-      void this.ensureTossSession();
+      const session = this.ensureTossSession().finally(() => {
+        if (this.initialSession === session) this.initialSession = null;
+      });
+      this.initialSession = session;
     }
+  }
+
+  /** A short, unranked opening on the actual board; rules and AI are unchanged. */
+  startFirstPlay() {
+    // Keep the initial profile/login request alive while the local board is playable.
+    if (this.isOnlineMode()) this.online.disconnect();
+    this.onlineSide = null;
+    this.onlineMatchKind = null;
+    this.onlineOpponent = null;
+    this.onlineWaiting = false;
+    this.onlineStatus = '';
+    this.onlineError = false;
+    this.matchGeneration += 1;
+    this.pendingActionGen = -1;
+    this.tutActive = false;
+    this.tutFinished = false;
+    this.settings = { mode: 'ai', humanColor: 'BLACK', aiDifficulty: 'easy' };
+    this.firstPlayPractice = true;
+    this.firstPlayGuided = true;
+    this.newGame();
+  }
+
+  continueFirstPlay() {
+    this.firstPlayGuided = false;
+    this.notify();
+    this.maybeAiTurn();
+  }
+
+  private reportLocalFirstMove() {
+    const profile = this.profile;
+    if (this.destroyed || !profile || profile.hasPlayedMove !== false || !this.firstMoveProgress.hasPlayedMove) return;
+    // A send is not an acknowledgement. A later false PROFILE retries this idempotent message.
+    this.online.reportFirstMovePlayed();
+  }
+
+  private rememberHumanMove() {
+    const first = !this.firstMoveProgress.hasPlayedMove;
+    this.firstMoveProgress.recordMove();
+    if (!first) return;
+    void this.syncLocalFirstMove();
+  }
+
+  private async syncLocalFirstMove() {
+    try {
+      // Never create a guest socket while Toss login is still establishing identity.
+      if (this.initialSession) await this.initialSession;
+      if (this.loginAttempt) await this.loginAttempt;
+      if (this.destroyed || !this.firstMoveProgress.hasPlayedMove) return;
+      if (!this.online.connected) await this.online.connect();
+      this.reportLocalFirstMove();
+    } catch { /* Persisted locally; the next authenticated profile response retries. */ }
   }
 
   /** 로그인 세션이 없으면 토스 로그인을 시도하고, 이후 프로필을 가져온다 */
@@ -773,13 +1362,25 @@ export class GameController {
   }
 
   /** 토스 로그인을 다시 시도한다 (연결 해제 후 재로그인 등) */
-  async retryTossLogin(silent = false): Promise<boolean> {
+  retryTossLogin(silent = false): Promise<boolean> {
+    if (this.loginAttempt) return this.loginAttempt;
+    const attempt = this.performTossLogin(silent).finally(() => {
+      if (this.loginAttempt === attempt) this.loginAttempt = null;
+    });
+    this.loginAttempt = attempt;
+    return attempt;
+  }
+
+  private async performTossLogin(silent: boolean): Promise<boolean> {
+    // A late IDENTITY from the previous socket must not replace the new login.
+    this.online.disconnect();
     if (!silent) {
       this.onlineStatus = '토스 로그인 중…';
       this.notify();
     }
     const outcome = await loginWithToss();
     if (outcome.ok) {
+      this.profile = null;
       this.onlineLoggedOut = false;
       this.onlineError = false;
       this.onlineStatus = '';
@@ -799,6 +1400,8 @@ export class GameController {
     this.cancelAiTurn();
     this.clearMoveClock();
     this.forcedResult = null;
+    this.firstPlayGuided = false;
+    this.firstPlayPractice = false;
     this.tutActive = true;
     this.loadLesson(0);
   }
@@ -830,8 +1433,8 @@ export class GameController {
       this.tutAllowed = null;
       this.tutSelected = null;
       this.tutShowsGoals = true;
-      this.tutTitle = '이제 기본 규칙을 모두 익혔어요';
-      this.tutCoach = '컴퓨터와 한 판 두면서 연습해 보세요.';
+      this.tutTitle = '기본 규칙을 익혔어요';
+      this.tutCoach = '이제 컴퓨터와 한 판 두며\n직접 연습해 보세요.';
       this.tutHint = '';
       this.notify();
       return;
@@ -846,6 +1449,7 @@ export class GameController {
     if (move.kind === 'PLACE') {
       if (sameCoord(move.to, coord)) {
         this.states.push(applyMove(this.current(), move));
+        this.moveSound.play();
         this.advanceTutorial();
       }
       return;
@@ -858,6 +1462,7 @@ export class GameController {
     }
     if (this.tutSelected && sameCoord(move.to, coord)) {
       this.states.push(applyMove(this.current(), move));
+      this.moveSound.play();
       this.advanceTutorial();
       return;
     }
@@ -869,6 +1474,15 @@ export class GameController {
   }
 
   destroy() {
+    this.destroyed = true;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('pagehide', this.onPageHide);
+      window.removeEventListener('pageshow', this.onPageShow);
+    }
+    this.stopPresenceHeartbeat();
+    this.moveSound.dispose();
+    this.detachBoard();
     this.cancelAiTurn();
     this.clearMoveClock();
     if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
@@ -893,8 +1507,16 @@ export class GameController {
   }
 
   /** 랜덤 온라인 대전에서 서버 상태에 맞춰 내 차례 시계를 집행한다 */
-  private syncOnlineMoveClock(state: GameState, side = this.onlineSide) {
+  private syncOnlineMoveClock(state: GameState, side = this.onlineSide, turnTimeLeftMs?: number | null) {
     if (this.onlineMatchKind !== 'random' || this.quickGhost) return;
+    if (this.serverClock) {
+      // 서버가 알려 준 남은 시간만 표시한다. 시간이 다 되면 서버의 MATCH_RESULT가 결과를 정한다.
+      this.clearMoveClock();
+      if (side && state.turn === side && !getResult(state, this.config) && typeof turnTimeLeftMs === 'number') {
+        this.moveDeadline = Date.now() + turnTimeLeftMs;
+      }
+      return;
+    }
     if (side && state.turn === side && !getResult(state, this.config)) {
       this.startMoveClock();
     } else {
@@ -904,7 +1526,7 @@ export class GameController {
 
   private ensureMoveClock() {
     const enforceable =
-      this.quickGhost !== null || (this.isOnlineMode() && this.onlineMatchKind === 'random');
+      this.quickGhost !== null || (this.isOnlineMode() && this.onlineMatchKind === 'random' && !this.serverClock);
     if (!enforceable) return;
     const state = this.current();
     if (this.forcedResult || getResult(state, this.config) || !this.isMyTurn(state) || this.aiThinking) {
@@ -963,6 +1585,7 @@ export class GameController {
     this.cancelAiTurn();
     this.clearMoveClock();
     this.forcedResult = null;
+    this.beginRound();
     this.applySidesFromSettings();
     this.states = [initialState(this.config)];
     this.selected = null;
@@ -970,6 +1593,12 @@ export class GameController {
     this.notify();
     this.maybeAiTurn();
     this.ensureMoveClock();
+  }
+
+  private beginRound() {
+    this.gameId = localGameId();
+    this.serverResultConfirmed = false;
+    this.forcedResult = null;
   }
 
   private recordLearningIfEnded() {
@@ -997,7 +1626,7 @@ export class GameController {
     if (this.quickGhost) {
       const decision = this.quickGhost.choose(state, this.config);
       if (decision?.move) {
-        this.ghostNote = `${this.quickTape?.ownerName ?? '상대'} · ${decision.note}`;
+        this.ghostNote = `${this.quickTape?.ownerName ?? '상대'}\n${decision.note}`;
         this.ghostFidelity = this.quickGhost.fidelity;
         return decision.move;
       }
@@ -1036,6 +1665,7 @@ export class GameController {
 
   private maybeAiTurn() {
     const state = this.current();
+    if (this.firstPlayGuided && humanMoveCount(state.history.length, this.humanSide) >= FIRST_PLAY_TURNS) return;
     if (!this.isAiMode() || this.aiThinking || state.turn !== this.aiSide || getResult(state, this.config) || this.forcedResult) {
       this.ensureMoveClock();
       return;
@@ -1056,7 +1686,10 @@ export class GameController {
           Math.min(preset.maxMs, wallDeadline - Date.now()),
         );
         const move = this.pickAiMove(cur, budget, preset.maxDepth);
-        if (move) this.states.push(applyMove(this.current(), move));
+        if (move) {
+          this.states.push(applyMove(this.current(), move));
+          this.moveSound.play();
+        }
         this.recordLearningIfEnded();
       } finally {
         if (aiTurnId !== this.aiTurnId) return;
@@ -1084,44 +1717,8 @@ export class GameController {
     for (const fn of this.listeners) fn();
   }
 
-  private static readonly BOARD_BORDER = 12;
-  private static readonly BOARD_PADDING = 12;
-  private static readonly BOARD_GAP = 2;
-
-  /** 보드 테두리·패딩·칸 간격을 제외한 실제 사용 가능 너비 */
-  private availableBoardWidth(): number {
-    const wrap = this.boardEl?.parentElement;
-    if (wrap && wrap.clientWidth > 0) {
-      const style = window.getComputedStyle(wrap);
-      const horizontalPadding =
-        Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight);
-      // clientWidth에는 wrap의 padding이 포함되므로 실제 content box만 사용한다.
-      return Math.max(0, wrap.clientWidth - horizontalPadding);
-    }
-
-    const vw = window.innerWidth;
-    const isMobile = vw <= 640;
-    const appPad = isMobile ? 32 : 48;
-    const maxApp = isMobile ? 480 : vw;
-    return Math.max(0, Math.min(maxApp, vw) - appPad);
-  }
-
-  private cellSizeFor(n: number): number {
-    const chrome =
-      GameController.BOARD_BORDER +
-      GameController.BOARD_PADDING +
-      GameController.BOARD_GAP * (n - 1);
-    const inner = this.availableBoardWidth() - chrome;
-    return Math.max(24, Math.min(64, Math.floor(inner / n)));
-  }
-
-  private boardPixelWidth(n: number, cellSize: number): number {
-    return (
-      cellSize * n +
-      GameController.BOARD_GAP * (n - 1) +
-      GameController.BOARD_PADDING +
-      GameController.BOARD_BORDER
-    );
+  private boardLayout(n: number): { cellSize: number; boardWidth: number } {
+    return measureBoardFrame(this.boardEl!, n);
   }
 
   private lastMoveCells(state: GameState): Coord[] {
@@ -1141,8 +1738,8 @@ export class GameController {
       return;
     }
     const state = this.current();
-    if (getResult(state, this.config)) return;
-    if (this.aiThinking || !this.isMyTurn(state)) return;
+    if (this.isGameOver() || (this.firstPlayGuided && humanMoveCount(state.history.length, this.humanSide) >= FIRST_PLAY_TURNS)) return;
+    if (this.aiThinking || !this.isMyTurn(state) || this.onlineReconnecting) return;
 
     const key = `${r},${c}`;
     const piece = state.board[r][c];
@@ -1180,9 +1777,48 @@ export class GameController {
 
     this.clearMoveClock();
     this.states.push(applyMove(state, move));
+    this.moveSound.play();
+    this.rememberHumanMove();
     this.recordLearningIfEnded();
     this.notify();
     this.maybeAiTurn();
+  }
+
+  /** Keep each input target alive until the screen or board size actually changes. */
+  private ensureBoardCells(n: number) {
+    if (!this.boardEl || this.boardCells.length === n * n) return;
+    this.boardEl.replaceChildren();
+    this.boardCells = [];
+    const files = 'abcdefghijk';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.title = `${files[c]}${n - r}`;
+        cell.setAttribute('aria-label', cell.title);
+        if (r === n - 1) {
+          const file = document.createElement('span');
+          file.className = 'coord coord-file';
+          file.textContent = files[c];
+          cell.appendChild(file);
+        }
+        if (c === 0) {
+          const rank = document.createElement('span');
+          rank.className = 'coord coord-rank';
+          rank.textContent = String(n - r);
+          cell.appendChild(rank);
+        }
+        // Reuse the same stone/hint element as well as the button around it.
+        cell.appendChild(document.createElement('span'));
+        cell.addEventListener('click', () => {
+          if (this.boardEl && cell.parentElement === this.boardEl) {
+            this.onCellClick(r, c, this.boardMoveTargets, this.boardPlaceTargets);
+          }
+        });
+        this.boardCells.push(cell);
+        this.boardEl.appendChild(cell);
+      }
+    }
   }
 
   private renderBoard() {
@@ -1205,6 +1841,8 @@ export class GameController {
       }
       if (m.kind === 'PLACE') placeTargets.set(`${m.to.r},${m.to.c}`, m);
     }
+    this.boardMoveTargets = moveTargets;
+    this.boardPlaceTargets = placeTargets;
 
     const goalBlack = new Set(
       !this.tutActive || this.tutShowsGoals
@@ -1218,39 +1856,36 @@ export class GameController {
     );
     const last = new Set(this.lastMoveCells(state).map((c) => `${c.r},${c.c}`));
     const selectedCell = this.tutActive ? this.tutSelected : this.selected;
+    const coachMove = this.firstPlayGuided
+      ? firstPlayGuide(state, this.config, humanMoveCount(state.history.length, this.humanSide), this.selected).move
+      : null;
 
-    const cellSize = this.cellSizeFor(n);
-    const boardWidth = this.boardPixelWidth(n, cellSize);
+    const { cellSize, boardWidth } = this.boardLayout(n);
     this.boardEl.style.gridTemplateColumns = `repeat(${n}, ${cellSize}px)`;
     this.boardEl.style.width = `${boardWidth}px`;
     this.boardEl.style.maxWidth = '100%';
     this.boardEl.style.setProperty('--cell-size', `${cellSize}px`);
-    this.boardEl.innerHTML = '';
+    this.ensureBoardCells(n);
 
-    const FILES = 'abcdefghijk';
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
         const key = `${r},${c}`;
-        const cell = document.createElement('button');
+        const cell = this.boardCells[r * n + c];
         cell.className = 'cell';
-        cell.type = 'button';
-        cell.title = `${FILES[c]}${n - r}`;
-        if (r === n - 1) {
-          const file = document.createElement('span');
-          file.className = 'coord coord-file';
-          file.textContent = FILES[c];
-          cell.appendChild(file);
-        }
-        if (c === 0) {
-          const rank = document.createElement('span');
-          rank.className = 'coord coord-rank';
-          rank.textContent = String(n - r);
-          cell.appendChild(rank);
-        }
+        delete cell.dataset.coachTarget;
         if (goalBlack.has(key)) cell.classList.add('goal-black');
         if (goalWhite.has(key)) cell.classList.add('goal-white');
         if (last.has(key)) cell.classList.add('last-move');
         if (selectedCell && selectedCell.r === r && selectedCell.c === c) cell.classList.add('selected');
+
+        if (coachMove) {
+          const armed = coachMove.kind === 'MOVE' && sameCoord(this.selected, coachMove.from);
+          const target = coachMove.kind === 'PLACE' || armed ? coachMove.to : coachMove.from;
+          if (target.r === r && target.c === c) {
+            cell.classList.add(coachMove.kind === 'PLACE' ? 'place-hint' : armed ? 'hint-target' : 'hint-source');
+            cell.dataset.coachTarget = 'true';
+          }
+        }
 
         if (this.tutActive && this.tutAllowed) {
           const allowed = this.tutAllowed;
@@ -1269,25 +1904,23 @@ export class GameController {
         }
 
         const piece = state.board[r][c];
+        const content = cell.lastElementChild as HTMLSpanElement;
+        content.className = '';
+        content.style.display = '';
+        content.removeAttribute('role');
+        content.removeAttribute('aria-label');
         if (piece) {
-          const el = document.createElement('span');
-          el.className = `piece ${piece.player.toLowerCase()}${piece.type === 'KING' ? ' king' : ''}`;
-          el.setAttribute('role', 'img');
-          el.setAttribute('aria-label', `${PLAYER_KO[piece.player]} ${piece.type === 'KING' ? '왕' : '호위'}`);
-          cell.appendChild(el);
+          content.className = `piece ${piece.player.toLowerCase()}${piece.type === 'KING' ? ' king' : ''}`;
+          content.setAttribute('role', 'img');
+          content.setAttribute('aria-label', `${PLAYER_KO[piece.player]} ${piece.type === 'KING' ? '왕' : '호위'}`);
           if (moveTargets.has(key)) cell.classList.add('capture');
         } else if (moveTargets.has(key)) {
-          const dot = document.createElement('span');
-          dot.className = 'dot';
-          cell.appendChild(dot);
+          content.className = 'dot';
         } else if (!this.selected && placeTargets.has(key)) {
-          const dot = document.createElement('span');
-          dot.className = 'place-dot';
-          cell.appendChild(dot);
+          content.className = 'place-dot';
+        } else {
+          content.style.display = 'none';
         }
-
-        cell.addEventListener('click', () => this.onCellClick(r, c, moveTargets, placeTargets));
-        this.boardEl.appendChild(cell);
       }
     }
   }

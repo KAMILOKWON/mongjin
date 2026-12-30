@@ -110,8 +110,8 @@ interface InterstitialAdHandle {
 }
 
 /**
- * 전면 광고를 게임 화면에서만 미리 불러오고 결과가 확정될 때 한 번 소비한다.
- * 로드가 늦으면 결과 화면에 머무는 동안 준비되는 즉시 표시한다.
+ * 전면 광고를 게임 화면에서 미리 불러오고, 결과 팝업을 확인한 뒤 요청할 때 소비한다.
+ * 게임 화면을 떠나면 대기 요청을 취소해 홈에서 늦게 광고가 뜨지 않게 한다.
  */
 export function useGameInterstitialAd(enabled: boolean): InterstitialAdHandle {
   const enabledRef = useRef(enabled);

@@ -1,0 +1,24 @@
+/* Inbox list stays in place behind its detail sheet. */
+.ait-inbox-list { padding: 16px; }
+.ait-inbox-list ul { margin: 0; padding: 0; list-style: none; }
+.ait-inbox-list li { border-bottom: 1px solid var(--ait-line); }
+.ait-inbox-list li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 0; border: 0; background: transparent; text-align: start; color: var(--ait-ink); font: inherit; }
+.ait-inbox-item-content { display: grid; flex: 1; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.ait-inbox-item-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; color: var(--ait-ink-soft); font-size: .8125rem; }
+.ait-inbox-read-mark { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.is-unread .ait-inbox-read-mark { background: var(--ait-blue); }
+.ait-inbox-detail { display: grid; gap: 16px; padding: 0; min-width: 0; }
+.ait-inbox-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ait-inbox-state { display: grid; gap: 12px; margin: 0; }
+.ait-inbox-count { margin: 0 0 12px; font-size: .8125rem; color: var(--ait-ink-soft); }
+/* Notice detail uses the opt-in .ait-compact-sheet (ait.css) and adds its own title/meta/body rhythm. */
+.ait-inbox-sheet .ait-sheet-head { align-items: center; padding: 8px 8px 8px 20px; }
+.ait-inbox-sheet .ait-sheet-head h2 { font-size: 1.125rem; font-weight: 800; line-height: 1.4; word-break: keep-all; }
+.ait-inbox-sheet .ait-sheet-body { padding: 0 20px calc(20px + env(safe-area-inset-bottom, 0px)); }
+.ait-inbox-sheet .ait-inbox-detail { gap: 12px; padding: 0; }
+.ait-inbox-sheet .ait-inbox-detail .opus-meta-group { gap: 4px 8px; }
+/* Kind is a subtle token inside the existing meta row; it wraps with the time instead of stretching. */
+.ait-inbox-sheet .ait-inbox-detail .ait-inbox-kind { display: inline-flex; align-items: center; box-sizing: border-box; max-width: 100%; min-height: 24px; padding: 2px 8px; border-radius: 999px; background: rgba(49, 95, 137, .12); background: color-mix(in srgb, var(--ait-blue-ink, var(--ait-blue)) 16%, transparent); color: var(--ait-blue-ink, var(--ait-blue)); font-size: .75rem; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+.ait-inbox-sheet .ait-inbox-detail time { font-size: .8125rem; }
+.ait-inbox-sheet .ait-inbox-body { margin: 0; color: var(--ait-ink); font-size: .9375rem; line-height: 1.6; }
+.ait-inbox-sheet .ait-primary { margin-top: 4px; }

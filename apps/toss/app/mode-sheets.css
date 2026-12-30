@@ -1,0 +1,54 @@
+/* 모드 선택 시트: 모바일 앱의 Sheet + SettingsChoices + Primary/SecondaryButton 치수를 따른다. */
+.mode-sheet { display: flex; flex-direction: column; gap: 12px; }
+
+.mode-sheet .mode-section-label { margin: 0 0 4px; color: var(--ait-ink-soft); font-size: 13px; font-weight: 700; line-height: 18px; }
+.mode-sheet .mode-help,
+.mode-sheet .mode-intro { margin: 12px 0 8px; color: var(--ait-ink-soft); font-size: 15px; font-weight: 400; line-height: 22px; }
+.mode-sheet .mode-intro { margin: 0; font-size: 14px; line-height: 20px; }
+
+.mode-choice-list { display: flex; flex-direction: column; }
+.mode-choice {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 52px; padding: 12px 0;
+  border: 0; border-bottom: 1px solid var(--ait-line); border-radius: 0; background: transparent;
+  color: var(--ait-ink); font: inherit; font-size: 16px; font-weight: 500; line-height: 24px; text-align: start; cursor: pointer;
+}
+.mode-choice > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mode-choice[aria-checked='true'] { font-weight: 700; }
+.mode-choice:active { opacity: .78; }
+
+.mode-check {
+  display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; box-sizing: border-box; width: 24px; height: 24px;
+  border: 2px solid var(--ait-ink-soft); border-radius: 50%; color: #fff;
+}
+.mode-check.is-checked { border-color: var(--ait-blue); background: var(--ait-blue); }
+
+.mode-secondary {
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-height: 48px; padding: 12px 16px;
+  border: 0; border-radius: 12px; background: transparent; color: var(--ait-blue-ink);
+  font: inherit; font-size: 16px; font-weight: 600; line-height: 24px; cursor: pointer;
+}
+.mode-secondary:disabled { opacity: .5; cursor: default; }
+
+.mode-divider { margin: 4px 0; display: flex; align-items: center; gap: 10px; color: var(--ait-ink-soft); font-size: 12px; }
+.mode-divider::before,
+.mode-divider::after { content: ''; flex: 1; height: 1px; background: var(--ait-line); }
+
+.mode-code-field { display: flex; flex-direction: column; gap: 4px; }
+.mode-code-field input {
+  box-sizing: border-box; width: 100%; min-height: 48px; padding: 12px; border: 1px solid var(--ait-line); border-radius: 12px;
+  background: var(--ait-surface); color: var(--ait-ink); font: inherit; font-size: 16px; font-weight: 700; line-height: 24px; text-align: center;
+}
+.mode-code-field input::placeholder { color: var(--ait-ink-soft); font-weight: 700; }
+.mode-code-field input:focus { outline: 2px solid var(--ait-blue); outline-offset: 0; border-color: transparent; }
+
+.mode-sheet .mode-status { margin: 0; color: var(--ait-ink-soft); font-size: 13px; line-height: 18px; text-align: center; }
+.mode-sheet .mode-status.is-error { color: var(--ait-danger); }
+
+.mode-code-card {
+  display: flex; flex-direction: column; align-items: center; padding: 16px; border-radius: 16px;
+  background: color-mix(in srgb, var(--ait-blue) 7%, transparent);
+}
+.mode-code-label { color: var(--ait-ink-soft); font-size: 13px; }
+.mode-code { margin-top: 4px; color: var(--ait-ink); font-size: 32px; font-weight: 700; line-height: 38px; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.mode-code-status { margin-top: 8px; color: var(--ait-ink-soft); font-size: 14px; }
+.mode-code-card .mode-secondary { margin-top: 16px; }

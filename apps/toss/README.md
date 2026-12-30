@@ -36,14 +36,9 @@ VITE_TOSS_BANNER_AD_GROUP_ID=배너_리스트형_광고_그룹_ID
 
 ## 프로모션 설정
 
-대국이 정상 종료되면 하루 한 번 토스 포인트 지급을 요청합니다. 운영 코드는 기본값을
-사용하며, 콘솔 테스트 빌드는 `VITE_TOSS_PROMOTION_CODE`로 `TEST_` 코드를 주입합니다.
-
-```bash
-VITE_TOSS_PROMOTION_CODE=TEST_... npm run build:ait
-```
-
-하루 5판 프로모션을 테스트할 때는 별도 환경 변수를 사용합니다.
+서로 다른 유효 대국을 하루 5판 마치면 별도 5판 프로모션 지급을 요청합니다.
+첫 대국 프로모션 `01M1ATZT5780P7V9200S2EXZW7`은 종료했으며 구형 환경 변수로 재활성화되지 않습니다.
+5판 프로모션 테스트 빌드는 다음 환경 변수를 사용합니다.
 
 ```bash
 VITE_TOSS_FIVE_GAME_PROMOTION_CODE=TEST_... npm run build:ait

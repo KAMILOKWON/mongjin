@@ -1,0 +1,501 @@
+/* 대회 화면: 밝은 중립 바탕 + 기존 몽진 파란색. 기존 나무판·말 이미지를 그대로 쓴다. */
+.tournament-screen,
+.tournament-cover,
+.tournament-reopen,
+.tournament-rank-dialog {
+  --t-bg: var(--ait-panel);
+  --t-surface: var(--ait-surface);
+  --t-text: var(--ait-ink);
+  --t-soft: var(--ait-ink-soft);
+  --t-line: var(--ait-line);
+  --t-line-soft: var(--ait-line-soft);
+  --t-blue: var(--ait-blue);
+  --t-blue-strong: var(--ait-blue-strong);
+  --t-blue-ink: var(--ait-blue-ink);
+  --t-blue-tint: rgba(49, 95, 137, 0.08);
+  --t-blue-line: rgba(49, 95, 137, 0.22);
+  --t-danger: #b3412c;
+  --t-danger-tint: rgba(179, 65, 44, 0.07);
+}
+
+/* 화면 */
+.ait-screen.tournament-screen { background: var(--t-bg); color: var(--t-text); }
+.tournament-screen p,
+.tournament-rank-dialog p { margin: 0; line-height: 1.5; }
+.tournament-screen button,
+.tournament-rank-dialog button { cursor: pointer; font-family: inherit; }
+.tournament-screen :focus-visible,
+.tournament-rank-dialog :focus-visible { outline: 2px solid var(--t-blue); outline-offset: 2px; }
+
+/* 상단 탐색: 뒤로 / 제목 / 링크 */
+.tournament-nav {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 0.5rem 0.375rem;
+  border-bottom: 1px solid var(--t-line-soft);
+  background: var(--t-surface);
+}
+.tournament-nav-title { display: grid; min-width: 0; text-align: center; }
+.tournament-nav-title strong { font-size: 1rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.tournament-nav-title small { color: var(--t-soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tournament-nav > .tournament-link { min-width: 44px; justify-self: end; }
+.tournament-nav > :last-child:empty { width: 44px; }
+.tournament-nav-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: 6rem; }
+.tournament-nav-actions .tournament-link { min-width: 44px; }
+
+.tournament-back {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0 0 3px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--t-text);
+  font-size: 32px;
+  line-height: 1;
+}
+.tournament-back:active { background: var(--t-line-soft); }
+
+.tournament-content { display: grid; gap: 0.875rem; min-width: 0; padding: 0.875rem 1rem 1.5rem; }
+
+/* 입장 화면: 대회명·일정 */
+.tournament-lobby { display: grid; justify-items: center; gap: 0.75rem; padding: 1.5rem 0 0.5rem; text-align: center; }
+.tournament-lobby-pieces { display: flex; justify-content: center; gap: 0.5rem; }
+.tournament-lobby-pieces img { width: 64px; height: auto; aspect-ratio: 1; object-fit: contain; }
+.tournament-title { display: grid; gap: 0.25rem; margin: 0; }
+.tournament-edition { color: var(--t-blue-ink); font-size: 0.875rem; font-weight: 700; letter-spacing: 0.02em; }
+.tournament-name {
+  font-size: clamp(1.75rem, 8vw, 2.25rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.tournament-schedule { color: var(--t-soft); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+
+.tournament-start { display: grid; gap: 0.75rem; }
+.tournament-start > .tournament-button { width: 100%; }
+.tournament-hint { color: var(--t-soft); font-size: 0.875rem; text-align: center; }
+.tournament-info { min-width: 0; border-top: 1px solid var(--t-line-soft); padding-top: 1rem; }
+.tournament-info h3 { margin: 0; font-size: 1rem; }
+.tournament-details { display: grid; gap: 1rem; margin: 1rem 0 0; font-size: 0.9375rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tournament-details dt { margin-bottom: 0.25rem; color: var(--t-text); font-weight: 700; }
+.tournament-details dd { margin: 0; color: var(--t-soft); }
+.tournament-rank-dialog .tournament-details { padding: 0 1rem 1.25rem; }
+
+
+/* 버튼 */
+.tournament-button {
+  min-height: 52px;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--t-blue);
+  border-radius: 12px;
+  background: var(--t-blue);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.tournament-button:active { background: var(--t-blue-strong); border-color: var(--t-blue-strong); }
+.tournament-button.secondary { background: var(--t-surface); color: var(--t-text); border-color: var(--t-line); font-weight: 600; }
+.tournament-button.secondary:active { background: var(--ait-surface-strong); }
+.tournament-button.danger { background: var(--t-surface); color: var(--t-danger); border-color: currentColor; }
+.tournament-button.compact { min-height: 44px; padding: 0.5rem 0.75rem; font-size: 0.875rem; }
+.tournament-button:disabled { cursor: default; opacity: 0.45; }
+.tournament-link {
+  min-height: 44px;
+  padding: 0.5rem 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--t-blue-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.tournament-board-meta .tournament-link { color: var(--t-soft); text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+
+/* 상태 안내·오류·확인 */
+.tournament-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  color: var(--t-soft);
+  font-size: 0.9375rem;
+}
+.tournament-notice > span { flex: 1 1 10rem; }
+.tournament-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border: 1px solid rgba(179, 65, 44, 0.3);
+  border-radius: 12px;
+  background: var(--t-danger-tint);
+  color: var(--t-danger);
+  overflow-wrap: anywhere;
+}
+.tournament-error > span { flex: 1 1 10rem; }
+.tournament-error button { min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid currentColor; border-radius: 10px; background: var(--t-surface); color: inherit; }
+.tournament-confirm-dialog[open] {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+.tournament-confirm-dialog h2 { margin: 0; font-size: 1.25rem; line-height: 1.4; overflow-wrap: anywhere; }
+.tournament-confirm-dialog p { overflow-wrap: anywhere; }
+.tournament-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.tournament-actions > * { flex: 1 1 7rem; }
+
+/* 매칭 대기: 한 줄 배너 */
+.tournament-wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.875rem;
+  border-radius: 12px;
+  background: var(--t-blue-tint);
+}
+.tournament-wait-label { font-size: 0.9375rem; font-weight: 600; }
+.tournament-wait-timer { flex: 1 1 auto; color: var(--t-blue-ink); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 상대와 차례 */
+.tournament-versus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem 0.75rem;
+}
+.tournament-player-stone { flex-shrink: 0; width: 40px; height: auto; aspect-ratio: 1; object-fit: contain; }
+.tournament-versus-opponent { display: grid; flex: 1 1 8rem; gap: 0; min-width: 0; }
+.tournament-versus-opponent strong { font-size: 1.0625rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.tournament-versus-opponent small,
+.tournament-caption { color: var(--t-soft); font-size: 0.8125rem; }
+.tournament-versus-turn { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0.125rem 0.5rem; margin-left: auto; }
+.tournament-turn { color: var(--t-soft); font-size: 0.9375rem; font-weight: 600; }
+.tournament-versus.is-my-turn .tournament-turn,
+.tournament-versus.is-practice .tournament-turn { color: var(--t-blue-ink); }
+.tournament-turn-clock {
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: var(--t-surface);
+  box-shadow: inset 0 0 0 1px var(--t-line);
+  color: var(--t-soft);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tournament-turn-clock strong { color: var(--t-text); font-size: 1.25rem; font-weight: 700; line-height: 1.2; margin-right: 0.125rem; }
+.tournament-versus.is-my-turn .tournament-turn-clock { background: var(--t-blue-tint); box-shadow: inset 0 0 0 1px var(--t-blue-line); }
+.tournament-versus.is-my-turn .tournament-turn-clock strong { color: var(--t-blue-ink); }
+.tournament-turn-clock.is-low { box-shadow: inset 0 0 0 1px rgba(179, 65, 44, 0.4); background: var(--t-danger-tint); }
+.tournament-turn-clock.is-low strong { color: var(--t-danger); }
+.tournament-computer {
+  display: inline-block;
+  margin-left: 0.25rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--t-line);
+  border-radius: 4px;
+  color: var(--t-soft);
+  font-size: 0.75rem;
+  font-weight: 500;
+  vertical-align: 0.15em;
+}
+
+/* 대국판: 기존 나무판과 말 이미지 */
+.tournament-board-area { display: grid; gap: 0.375rem; min-width: 0; }
+.tournament-board {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+  padding: 5px;
+  border: 5px solid var(--ait-wood-edge);
+  border-radius: 10px;
+  background: var(--ait-wood) url('../assets/ui/board-light-ash.png') center / cover;
+  box-shadow: 0 4px 12px rgba(32, 42, 51, 0.12);
+}
+.tournament-cell {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1;
+  padding: 1px;
+  border: 1px solid #b9a584;
+  border-radius: 0;
+  background: rgba(251, 250, 247, 0.3);
+  touch-action: manipulation;
+}
+.tournament-cell:disabled { cursor: default; opacity: 1; }
+.tournament-cell.goal-black { background: var(--ait-goal-black-fill); }
+.tournament-cell.goal-white { background: var(--ait-goal-white-fill); }
+.tournament-cell.destination { background-color: rgba(255, 255, 255, 0.4); }
+.tournament-cell.selected { box-shadow: inset 0 0 0 3px var(--t-blue); }
+.tournament-cell img { display: block; width: 88%; height: auto; max-height: 100%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 2px 2px #0004); }
+.tournament-move-dot { width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--t-blue); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+
+.tournament-board-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  min-height: 44px;
+  color: var(--t-soft);
+  font-size: 0.875rem;
+}
+.tournament-board-meta > img { flex-shrink: 0; width: 32px; height: auto; aspect-ratio: 1; object-fit: contain; }
+.tournament-self-copy { display: grid; flex: 1 1 8rem; min-width: 0; }
+.tournament-self-copy strong { color: var(--t-text); font-size: 0.9375rem; font-weight: 700; overflow-wrap: anywhere; }
+.tournament-self-copy small { color: var(--t-soft); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.tournament-board-meta > .tournament-link { margin-left: auto; }
+
+/* 내 순위 요약 → 전체 순위 */
+.tournament-rank-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.625rem 0.875rem;
+  border: 1px solid var(--t-line);
+  border-radius: 12px;
+  background: var(--t-surface);
+  color: var(--t-text);
+  text-align: left;
+}
+.tournament-rank-summary:active { background: var(--ait-surface-strong); }
+.tournament-rank-summary > span:first-child,
+.tournament-rank-summary-label { display: grid; flex: 1 1 9rem; min-width: 0; }
+.tournament-rank-summary strong { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tournament-rank-summary small { color: var(--t-soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tournament-rank-summary > span:last-child { flex-shrink: 0; color: var(--t-blue-ink); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; }
+
+/* 경기 결과 */
+.tournament-result {
+  display: grid;
+  justify-items: center;
+  gap: 0.375rem;
+  padding: 1.25rem 1rem;
+  border: 1px solid var(--t-line);
+  border-radius: 12px;
+  background: var(--t-surface);
+  text-align: center;
+}
+.tournament-result > img { width: 56px; height: auto; aspect-ratio: 1; object-fit: contain; }
+.tournament-result h3 { margin: 0; font-size: 1.75rem; font-weight: 800; line-height: 1.25; overflow-wrap: anywhere; }
+.tournament-result.is-win h3 { color: var(--t-blue-ink); }
+.tournament-result.is-abandoned h3 { color: var(--t-soft); font-size: 1.375rem; }
+.tournament-result-points { font-size: 1.0625rem; font-weight: 600; }
+.tournament-result.is-abandoned .tournament-result-points { color: var(--t-soft); font-weight: 500; }
+.tournament-result-next { color: var(--t-soft); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.tournament-result .tournament-button { justify-self: stretch; margin-top: 0.5rem; }
+
+/* 최종 순위 */
+.tournament-final { display: grid; gap: 0.5rem; min-width: 0; padding: 1rem 0; }
+.tournament-final h2 { margin: 0; font-size: 1.375rem; font-weight: 800; line-height: 1.3; }
+.tournament-final > span { margin-top: 0.75rem; color: var(--t-soft); font-size: 0.875rem; }
+.tournament-final > strong { color: var(--t-blue-ink); font-size: 3rem; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; }
+.tournament-final > p { color: var(--t-soft); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+
+/* 전체 순위 대화상자 (오버레이) */
+.tournament-rank-dialog {
+  width: calc(100% - 24px);
+  max-width: 430px;
+  max-height: calc(100dvh - 24px);
+  padding: 0 0 env(safe-area-inset-bottom, 0px);
+  border: 0;
+  border-radius: 16px;
+  background: var(--t-surface);
+  color: var(--t-text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 12px 32px rgba(32, 42, 51, 0.2);
+}
+.tournament-rank-dialog::backdrop { background: rgba(32, 42, 51, 0.45); }
+.tournament-rank-dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-bottom: 1px solid var(--t-line-soft);
+  background: var(--t-surface);
+}
+.tournament-rank-dialog-head h2 { flex: 1 1 8rem; min-width: 0; margin: 0; font-size: 1.125rem; font-weight: 700; overflow-wrap: anywhere; }
+.tournament-rank-dialog-head button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--t-blue-ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.tournament-rank-dialog-head button:active { background: var(--t-blue-tint); }
+.tournament-rank-live { padding: 0.5rem 1rem 0; color: var(--t-soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.tournament-rank-dialog .tournament-standings { padding: 0 0.5rem 0.75rem; }
+
+/* 순위표: 순위 / 이름 / 점수 */
+.tournament-standings { display: grid; gap: 0.25rem; min-width: 0; container-type: inline-size; }
+.tournament-my-rank { color: var(--t-soft); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.tournament-my-rank strong { color: var(--t-blue-ink); font-weight: 700; }
+.tournament-empty { padding: 1rem 0.5rem; color: var(--t-soft); }
+.tournament-standings ol { margin: 0; padding: 0; list-style: none; }
+.tournament-standings li {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.625rem;
+  min-height: 48px;
+  padding: 0.5rem 0.5rem;
+  border-bottom: 1px solid var(--t-line-soft);
+}
+.tournament-standings li:last-child { border-bottom: 0; }
+.tournament-standings li.is-me { border-radius: 10px; background: var(--t-blue-tint); }
+.tournament-rank { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; color: var(--t-soft); }
+.tournament-rank small { margin-left: 0.0625rem; font-size: 0.75rem; font-weight: 600; }
+.tournament-standings li.is-top .tournament-rank,
+.tournament-standings li.is-me .tournament-rank { color: var(--t-blue-ink); }
+.tournament-standing-name { min-width: 0; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.tournament-standing-name small { margin-left: 0.375rem; color: var(--t-blue-ink); font-size: 0.75rem; font-weight: 700; }
+.tournament-standing-score { display: grid; gap: 0.125rem; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tournament-standing-score strong { font-weight: 700; }
+.tournament-standing-score small { color: var(--t-soft); font-size: 0.75rem; }
+/* 좁은 폭·200% 글씨: 이름을 다음 줄 전체 폭으로 보내 세로 글자 방지 */
+@container (max-width: 20em) {
+  .tournament-standings li { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+  .tournament-rank { grid-row: 1; grid-column: 1; }
+  .tournament-standing-score { grid-row: 1; grid-column: 2; white-space: normal; }
+  .tournament-standing-name { grid-row: 2; grid-column: 1 / -1; }
+}
+
+/* 홈 대국판 위 안내창과 다시 여는 버튼 */
+.tournament-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 2.75rem 1rem 1rem;
+  border: 1px solid var(--t-blue-line);
+  border-radius: 12px;
+  background: var(--t-bg);
+  color: var(--t-text);
+  text-align: center;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tournament-cover > :first-child { margin-top: 0; }
+.tournament-cover-close {
+  position: absolute;
+  top: 0.125rem;
+  right: 0.125rem;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--t-soft);
+  cursor: pointer;
+}
+.tournament-cover-close:active { background: var(--t-line-soft); }
+.tournament-cover-piece { flex-shrink: 0; width: 44px; height: auto; aspect-ratio: 1; margin-top: auto; object-fit: contain; }
+.tournament-cover-eyebrow { margin: 0; color: var(--t-blue-ink); font-size: 0.875rem; font-weight: 700; }
+.tournament-cover-title { margin: 0; font-size: 1.375rem; font-weight: 800; line-height: 1.3; overflow-wrap: anywhere; word-break: keep-all; }
+.tournament-cover-schedule,
+.tournament-cover-detail { margin: 0; color: var(--t-soft); font-size: 0.875rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tournament-cover-action {
+  width: 100%;
+  max-width: 16rem;
+  min-height: 48px;
+  margin: 0.375rem 0 auto;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--t-blue);
+  border-radius: 12px;
+  background: var(--t-blue);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tournament-cover-action:active { background: var(--t-blue-strong); }
+.tournament-reopen {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  padding: 0 0.875rem 0 0.5rem;
+  border: 1px solid var(--t-blue-line);
+  border-radius: 999px;
+  background: var(--t-bg);
+  color: var(--t-blue-ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tournament-reopen img { width: 28px; height: auto; aspect-ratio: 1; object-fit: contain; }
+
+/* 나무판 위 표시는 화면 모드와 관계없이 기존 파랑을 쓴다 */
+.tournament-board { --t-blue: #315f89; }
+
+/* 만다꼬 훈련, 신청 상태, 알림, 공유 */
+.tournament-training {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--t-line);
+  border-radius: 12px;
+  background: var(--t-surface);
+}
+.tournament-training > div { display: grid; flex: 1 1 10rem; min-width: 0; gap: 0.125rem; }
+.tournament-training strong { font-size: 1rem; overflow-wrap: anywhere; }
+.tournament-training small { color: var(--t-soft); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.tournament-registered { color: var(--t-blue-ink); font-weight: 700; text-align: center; }
+.tournament-reminder { display: grid; gap: 0.375rem; }
+.tournament-reminder .tournament-button { width: 100%; }
+.tournament-share { justify-self: center; }
+.tournament-champion { color: var(--t-blue-ink); font-size: 0.75rem; font-weight: 700; }
+.tournament-champions { color: var(--t-blue-ink); font-weight: 700; overflow-wrap: anywhere; }
+.tournament-standings li.is-champion .tournament-standing-name { font-weight: 800; }
+.tournament-result .tournament-actions { width: 100%; margin-top: 0.5rem; }
+.tournament-result .tournament-actions .tournament-button { margin-top: 0; }
+.tournament-match-notice {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--t-blue-line);
+  border-radius: 12px;
+  background: var(--t-blue-tint);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.tournament-match-notice strong { font-size: 1.0625rem; font-weight: 800; word-break: keep-all; }
+.tournament-match-notice span { color: var(--t-soft); font-size: 0.9375rem; font-variant-numeric: tabular-nums; word-break: keep-all; }
