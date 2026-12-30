@@ -180,7 +180,8 @@ it('고정 봇은 랭킹에 나타나고 사람과의 승패가 양쪽에 반영
   const after = await (await fetch(boardUrl)).json() as any;
   const updated = after.entries.find((entry: any) => entry.name === found.opponent.name);
   expect(updated.wins).toBe(row.wins + 1);
-  expect(updated.rating).toBeGreaterThan(row.rating);
+  // 봇 Elo는 대국 결과로 바뀌지 않는다.
+  expect(updated.rating).toBe(row.rating);
   await a.send({ type: 'MATCHMAKE_BOT' });
   const rematch = await a.next('MATCH_FOUND');
   expect(rematch.opponent.name).not.toBe(found.opponent.name);

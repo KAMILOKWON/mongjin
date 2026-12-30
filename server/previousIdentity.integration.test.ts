@@ -40,7 +40,9 @@ it('이전 저장소의 옛 신분은 토큰이 정확히 맞을 때만 빈 새 
     ws.on('message', (raw) => messages.push(JSON.parse(String(raw))));
     await until(() => ws.readyState === WebSocket.OPEN ? true : undefined);
     ws.send(JSON.stringify({ type: 'HELLO', ...payload }));
-    return (await until(() => messages.find((message) => message.type === 'IDENTITY'))) as { playerId: string; token: string };
+    const identity = await until(() => messages.find((message) => message.type === 'IDENTITY'));
+    // IDENTITY 메시지에는 type·profile도 있으므로 신분 값만 돌려준다.
+    return { playerId: identity.playerId as string, token: identity.token as string };
   };
   try {
     const old = await hello({});
